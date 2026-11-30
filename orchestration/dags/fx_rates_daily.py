@@ -1,23 +1,26 @@
 from datetime import datetime, timedelta
 from pathlib import Path
-
+import json
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import dag
-from libs.fx_client import get_daily_rates
+from libs.fx_client import make_session,fetch_rates
 from airflow.providers.google.cloud.hooks.gcs import GCSHook
 from airflow.sdk import dag, task
+from airflow.sdk.exceptions import AirflowSkipException
+import tempfile
 
 GCS_BUCKET = "payments-data-platform-pz01126-raw"
+LOADER_SA = "pdp-loader@payments-data-platform-pz01126.iam.gserviceaccount.com"
 
 
 @dag(
     dag_id="fx_rates_daily",
     start_date=datetime(2026, 11, 10),
-    schedule=None,
+    schedule="30 16 * * 1-5",
     catchup=False,
     default_args={
         "retries": 2,
-        "retry_delay": timedelta(minutes=1),
+        "retry_delay": timedelta(minutes=1),   
     },
     tags=["Currency rate fetch", "Save to GC bucket"],
 )
@@ -25,7 +28,19 @@ def fx_rates_daily():
     
     @task
     def extract_rates(ds: str) -> str:
-        return get_daily_rates(ds,"gbp,usd", "ecb")
+          session = make_session()
+          rates = fetch_rates(session,ds, ds, "gbp,usd", "ecb")
+    
+          filtered_rates = [row for row in rates if row.get("date") == ds]
+
+          if not filtered_rates:
+            raise AirflowSkipException(f"No FX rates returned for {ds}. Skipping.")
+
+          file_path = Path(tempfile.gettempdir()) / f"fx_rates_{ds}.json"
+          ndjson = "\n".join(json.dumps(row) for row in filtered_rates) + ("\n" if filtered_rates else "")
+          file_path.write_text(ndjson, encoding="utf-8")
+
+          return str(file_path)
 
     @task
     def load_to_gcs(
@@ -37,7 +52,7 @@ def fx_rates_daily():
         local_path = Path(input_file)
         object_name = f"fx/dt={ds}/fx_rates.json"
 
-        hook = GCSHook(gcp_conn_id="google_cloud_default")
+        hook = GCSHook(gcp_conn_id="google_cloud_default",impersonation_chain=LOADER_SA)
         hook.upload(
             bucket_name=bucket_name,
             object_name=object_name,

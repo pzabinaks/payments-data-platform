@@ -27,7 +27,7 @@ resource "google_storage_bucket" "my_bucket" {
 }
 
 # 3. Grant Read Rights using an IAM Member resource
-resource "google_storage_bucket_iam_member" "pdp_loader_read" {
+resource "google_storage_bucket_iam_member" "pdp_loader_objects" {
 
   bucket = google_storage_bucket.my_bucket.name
 
