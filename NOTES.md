@@ -195,6 +195,25 @@ AIRFLOW__CORE__LOAD_EXAMPLES=False
 - **An incremental MERGE is idempotent only if the target window (predicates) covers at least the
   source window (lookback).**
 
+**Downloaded rates handling** 
+
+| Logical date | Situation	Result
+|---|---
+|2026-11-27 | published weekday	✅ file overwritten, same content (idempotent)
+|2026-11-28	| weekend, API fallback	⏭ skipped (filter)
+|2026-12-01	| not published yet	⏭ skipped
+
+**Why do we upload to GCS first instead of loading straight from the local file into BigQuery?**
+* If a BigQuery load job fails due to a schema mismatch or temporary quota error, having the raw JSON saved in GCS lets you inspect the exact payload and retry the BigQuery.
+
+* Keeping daily raw files in a GCS bucket gives a cheap, permanent backup if rebuild of BigQuery table from scratch needed
+
+* bq_hook.insert_job(configuration=...) - BigQuery's servers cannot reach into your private Airflow worker's /tmp directory
+
+**Why pass only the URI through XCom?**
+* It's a control table, not a staging area. Pass references (a file path, a GCS URI), never the data itself.
+
+
 
 HOW TO RUN: 
 
