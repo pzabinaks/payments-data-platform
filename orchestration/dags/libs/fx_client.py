@@ -1,4 +1,3 @@
-from pathlib import Path
 import requests
 from requests.adapters import HTTPAdapter     # part of requests
 from urllib3.util.retry import Retry          # urllib3 is installed automatically together with request
