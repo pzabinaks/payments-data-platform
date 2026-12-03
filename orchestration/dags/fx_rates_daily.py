@@ -18,7 +18,7 @@ RATES_TABLE = "fx_rates"
 
 @dag(
     dag_id="fx_rates_daily",
-    start_date=datetime(2026, 11, 10),
+    start_date=datetime(2026, 11, 1),
     schedule="30 16 * * 1-5",
     catchup=False,
     default_args={
@@ -106,7 +106,7 @@ def fx_rates_daily():
                     {"name": "date", "type": "DATE", "mode": "REQUIRED"},
                     {"name": "base", "type": "STRING", "mode": "REQUIRED"},
                     {"name": "quote", "type": "STRING", "mode": "REQUIRED"},
-                    {"name": "rate", "type": "FLOAT64", "mode": "REQUIRED"},
+                    {"name": "rate", "type": "NUMERIC", "mode": "REQUIRED"},
                 ]
             },
         }

@@ -214,6 +214,13 @@ AIRFLOW__CORE__LOAD_EXAMPLES=False
 * It's a control table, not a staging area. Pass references (a file path, a GCS URI), never the data itself.
 
 
+**How many runs did your backfill create, and why not 30?**
+airflow backfill create --dag-id fx_rates_daily --from-date 2026-10-30 --to-date 2026-11-28 --dry-run
+
+This schedules 14 runs (all the weekend days taken out), because we have this dags configuration: schedule="30 16 * * 1-5"
+And as we have start_date in dag set as 2026-11-10 then  all before this date will be ignored.
+
+
 
 HOW TO RUN: 
 
