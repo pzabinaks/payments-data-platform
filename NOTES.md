@@ -214,11 +214,31 @@ AIRFLOW__CORE__LOAD_EXAMPLES=False
 * It's a control table, not a staging area. Pass references (a file path, a GCS URI), never the data itself.
 
 
+
 **How many runs did your backfill create, and why not 30?**
 airflow backfill create --dag-id fx_rates_daily --from-date 2026-10-30 --to-date 2026-11-28 --dry-run
 
 This schedules 14 runs (all the weekend days taken out), because we have this dags configuration: schedule="30 16 * * 1-5"
 And as we have start_date in dag set as 2026-11-10 then  all before this date will be ignored.
+
+**What would catchup=True have done with your start_date the moment you unpaused the DAG? When is that desirable?**
+Suppose DAG went down for 3 days during a deployment outage, and each run pulls data filtered by ds (fetch_rates(session, ds, ds, ...)). With catchup=True, as soon as the scheduler recovers or you unpause the DAG, Airflow automatically creates and runs the 3 missed daily runs so your BigQuery partitions have zero missing days.
+
+
+**Which parts of your DAG make it safe to rerun?**
+* Deterministic logical date (ds) instead of datetime.now()
+* Date-partitioned GCS path. Uploading to a deterministic, date-stamped path overwrites that specific day's file in GCS without creating duplicate files or colliding with other days' runs.
+* BigQuery partition decorator ($YYYYMMDD) + WRITE_TRUNCATE. Only single days partition is truncated and reloaded
+* Strict date filtering + AirflowSkipException.
+
+
+**Two backfill runs execute at the same time**
+* Probably run_id could be added to for tmp file fx_rates_{ds}_{run_id}.json so load.
+* BigQuery handles concurrency safely at the storage level without corrupting data—one job wins and overwrites the other, or the losing job fails with a concurrency/serialization conflict
+
+**Reading configuration from .env file**
+Reading configuration inside tasks instead of at the top level of your DAG file prevents Airflow from repeatedly executing that lookup every few seconds while parsing your DAGs. Airflow's DAG File Processor re-reads and executes every .py file in dags/ folder every frequently.
+
 
 
 

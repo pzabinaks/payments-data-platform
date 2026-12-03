@@ -8,13 +8,8 @@ from airflow.sdk import task
 from airflow.sdk.exceptions import AirflowSkipException
 import tempfile
 from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
+from airflow.models import Variable
 
-GCS_BUCKET = "payments-data-platform-pz01126-raw"
-LOADER_SA = "pdp-loader@payments-data-platform-pz01126.iam.gserviceaccount.com"
-PROJECT_ID = "payments-data-platform-pz01126"
-DATASET = "raw"
-BUCKET_NAME = "gs://payments-data-platform-pz01126-raw"
-RATES_TABLE = "fx_rates"
 
 @dag(
     dag_id="fx_rates_daily",
@@ -49,13 +44,16 @@ def fx_rates_daily():
     def load_to_gcs(
         input_file: str,
         ds: str,
-        bucket_name: str = GCS_BUCKET,
     ) -> str:
         """Uploads the local JSON file to GCS, cleans it up, and returns the gs:// URI."""
+        config = Variable.get("fx_rates_config", deserialize_json=True)
+        bucket_name = config["bucket_name"].removeprefix("gs://")
+        loader_sa = config["loader_sa"]
+        
         local_path = Path(input_file)
         object_name = f"fx/dt={ds}/fx_rates.json"
 
-        hook = GCSHook(gcp_conn_id="google_cloud_default",impersonation_chain=LOADER_SA)
+        hook = GCSHook(gcp_conn_id="google_cloud_default",impersonation_chain=loader_sa)
         hook.upload(
             bucket_name=bucket_name,
             object_name=object_name,
@@ -70,11 +68,14 @@ def fx_rates_daily():
     def load_json_to_bq(
       ds: str,  # Expected format: "YYYY-MM-DD" (e.g., "{{ ds }}")
       json_path: str,
-      project_id: str,
-      dataset_id: str,
-      table_id: str,
     ):
-
+      
+      config = Variable.get("fx_rates_config", deserialize_json=True)
+      project_id = config["project_id"]
+      dataset_id = config["dataset_id"]
+      table_id = config["table_id"]
+      loader_sa = config["loader_sa"]
+      
       # 1. Format partition decorator ($YYYYMMDD) for idempotent overwrites
       partition_suffix = ds.replace("-", "")
       partitioned_table_id = f"{table_id}${partition_suffix}"
@@ -82,7 +83,7 @@ def fx_rates_daily():
       # 2. Load from GCS into the specific BigQuery partition
       bq_hook = BigQueryHook(
         gcp_conn_id="google_cloud_default",
-        impersonation_chain=LOADER_SA,
+        impersonation_chain=loader_sa,
         location="EU",
       )
 
@@ -125,11 +126,6 @@ def fx_rates_daily():
 
     json_file_path = extract_rates()
     file_in_bucket = load_to_gcs(input_file=json_file_path)
-    load_json_to_bq(
-      json_path = file_in_bucket,
-      project_id = PROJECT_ID,
-      dataset_id = DATASET,
-      table_id = RATES_TABLE,
-    )
+    load_json_to_bq(json_path=file_in_bucket)
 
 fx_rates_daily()
