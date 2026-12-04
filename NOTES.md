@@ -218,12 +218,10 @@ AIRFLOW__CORE__LOAD_EXAMPLES=False
 **How many runs did your backfill create, and why not 30?**
 airflow backfill create --dag-id fx_rates_daily --from-date 2026-10-30 --to-date 2026-11-28 --dry-run
 
-This schedules 14 runs (all the weekend days taken out), because we have this dags configuration: schedule="30 16 * * 1-5"
-And as we have start_date in dag set as 2026-11-10 then  all before this date will be ignored.
+This schedules 21 runs (all the weekend days taken out), because we have this dags configuration: schedule="30 16 * * 1-5"
 
 **What would catchup=True have done with your start_date the moment you unpaused the DAG? When is that desirable?**
-Suppose DAG went down for 3 days during a deployment outage, and each run pulls data filtered by ds (fetch_rates(session, ds, ds, ...)). With catchup=True, as soon as the scheduler recovers or you unpause the DAG, Airflow automatically creates and runs the 3 missed daily runs so your BigQuery partitions have zero missing days.
-
+Suppose DAG went down for 3 days during a deployment outage, and each run pulls data filtered by ds (fetch_rates(session, ds, ds, ...)). With catchup=True, as soon as the scheduler recovers or you unpause the DAG, Airflow automatically creates and runs the 3 missed daily runs so your BigQuery partitions have zero missing days. With start_date = Nov 1 and catchup=True, unpausing would immediately create a run for every weekday from Nov 1 until today, about 23
 
 **Which parts of your DAG make it safe to rerun?**
 * Deterministic logical date (ds) instead of datetime.now()
@@ -238,6 +236,15 @@ Suppose DAG went down for 3 days during a deployment outage, and each run pulls 
 
 **Reading configuration from .env file**
 Reading configuration inside tasks instead of at the top level of your DAG file prevents Airflow from repeatedly executing that lookup every few seconds while parsing your DAGs. Airflow's DAG File Processor re-reads and executes every .py file in dags/ folder every frequently.
+
+
+**Adding dbt to DAG**
+All run will be:
+  Extract rates (skip weekend) --> load_to_gcs --> load_json_to_bq --> dbt_build (uv run dbt build)
+  Check after dbt :  select source:raw.fx_rates + exit code ≠ 0 → task fails
+
+
+To check data in fx_rates.date: skip = run-level guard, freshness = table-level monitor
 
 
 
@@ -259,3 +266,5 @@ uv run --env-file .env airflow standalone
 * To stop it press Ctrl+C in CMD or:
 ps aux | grep -i airflow | grep -v grep   # see what's still running
 pkill -f "airflow"                         # stop all of them
+
+

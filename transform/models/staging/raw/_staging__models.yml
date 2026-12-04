@@ -111,7 +111,7 @@ models:
               arguments:
                 values: ['paid_out','failed','confirmed','charged_back','submitted']                    
       - name: currency
-        description: "Curency of payment"
+        description: "Currency of payment"
         data_tests:
           - accepted_values:
               arguments:
@@ -122,4 +122,41 @@ models:
           - relationships:
               arguments:
                 to: ref('stg_mandates')    
-                field: mandate_id 
+                field: mandate_id
+  - name: stg_fx_rates
+    description: "Rates for usd,gbp. One row per date and currency" 
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns:
+              - rate_date
+              - quote_currency
+              - base_currency
+    columns:
+      - name: rate_date
+        description: "Currency rate date"
+        data_tests:
+          - not_null        
+      - name: base_currency
+        description: "Currency base"      
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['EUR']               
+      - name: quote_currency
+        description: "Quote currency"
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['EUR','GBP','USD']                          
+      - name: rate
+        description: "Currency rate"
+        data_tests:
+          - not_null
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: "> 0"
+              config:
+                store_failures: true                          
