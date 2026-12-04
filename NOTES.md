@@ -263,7 +263,7 @@ Backfill for raw.fx_rates from 2024-12-01 till 2026-10-29 should be done, or we 
 Switching from a single dbt build task to Astronomer Cosmos gives  granular per-model visibility, retries, and parallelism inside Airflow, at the cost of higher scheduler overhead, slower total runtime, and more operational complexity—especially on a local SQLite setup.
 
 **Why I picked prod target for run_dbt**
-This was picked to replicate production mode as a scenario for DAG
+Scheduled pipelines serve consumers, so they write to prod; dev is for people developing model
 
 
 HOW TO RUN: 

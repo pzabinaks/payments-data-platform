@@ -38,7 +38,7 @@ filled as (
             order by calendar_date
             rows between unbounded preceding and current row
         ) as rate,
-        case when rate is null then 1 else 0 end as is_carried_forward
+        case when joined.rate is null then 1 else 0 end as is_carried_forward
     from joined
 )
 

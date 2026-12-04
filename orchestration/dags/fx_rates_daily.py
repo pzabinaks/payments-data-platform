@@ -4,7 +4,6 @@ import json
 from airflow.sdk import dag
 from libs.fx_client import make_session, fetch_rates
 from airflow.providers.google.cloud.hooks.gcs import GCSHook
-from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import task
 from airflow.sdk.exceptions import AirflowSkipException
 import tempfile
