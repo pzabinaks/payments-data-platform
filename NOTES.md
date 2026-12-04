@@ -237,8 +237,9 @@ Suppose DAG went down for 3 days during a deployment outage, and each run pulls 
 **Reading configuration from .env file**
 Reading configuration inside tasks instead of at the top level of your DAG file prevents Airflow from repeatedly executing that lookup every few seconds while parsing your DAGs. Airflow's DAG File Processor re-reads and executes every .py file in dags/ folder every frequently.
 
-
+-------------------------------------------------------------------------------------------------------------------------------------
 **Adding dbt to DAG**
+-------------------------------------------------------------------------------------------------------------------------------------
 All run will be:
   Extract rates (skip weekend) --> load_to_gcs --> load_json_to_bq --> dbt_build (uv run dbt build)
   Check after dbt :  select source:raw.fx_rates + exit code ≠ 0 → task fails
@@ -246,7 +247,23 @@ All run will be:
 
 To check data in fx_rates.date: skip = run-level guard, freshness = table-level monitor
 
+Questions:
+**Dbt runs with your OAuth identity, not pdp-loader. Why does that work?**
+It works because dbt executes as a local CLI subprocess (uv run dbt build) that reads application Default Credentials (ADC)
 
+**Why carry forward in the mart and not in raw?**
+To prevent silent data loss in downstream joins and make data usage more handy. Payments will come in such dates anyway.
+
+
+**Your payments data covers 2024-12 to 2026-10, but raw.fx_rates starts on 2026-10-30. What would happen if fct_payments joined to the FX mart to compute amount_eur today? What would you need to do first, and what would it cost with your current SQLite setup?**
+Backfill for raw.fx_rates from 2024-12-01 till 2026-10-29 should be done, or we have no data to calculate rates from for payments. Taking in account that SQLite is used for metadata and Backfill here is about ~700 days we could get DATABASE IS LOCKED. For such big Backfills here separate script should be considered, fetching and storing all date interval of rates and then load json to BQ
+
+
+**Cosmos (Astronomer) turns each dbt model into its own Airflow task. What would you gain compared to one dbt build task, and what would it cost?**
+Switching from a single dbt build task to Astronomer Cosmos gives  granular per-model visibility, retries, and parallelism inside Airflow, at the cost of higher scheduler overhead, slower total runtime, and more operational complexity—especially on a local SQLite setup.
+
+**Why I picked prod target for run_dbt**
+This was picked to replicate production mode as a scenario for DAG
 
 
 HOW TO RUN: 

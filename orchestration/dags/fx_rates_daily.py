@@ -127,7 +127,7 @@ def fx_rates_daily():
             "partition": partition_suffix,
         }
 
-    @task.bash(cwd=TRANSFORM_DIR)
+    @task.bash(cwd=TRANSFORM_DIR, max_active_tis_per_dag=1, retries=1,trigger_rule="none_failed")
     def run_dbt(ds: str) -> str:
         return (
             "uv run dbt build --target prod --select source:raw.fx_rates+ "
