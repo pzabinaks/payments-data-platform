@@ -4,11 +4,14 @@ import json
 from airflow.sdk import dag
 from libs.fx_client import make_session, fetch_rates
 from airflow.providers.google.cloud.hooks.gcs import GCSHook
+from airflow.providers.standard.operators.bash import BashOperator
 from airflow.sdk import task
 from airflow.sdk.exceptions import AirflowSkipException
 import tempfile
 from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
 from airflow.sdk import Variable
+
+TRANSFORM_DIR = str(Path(__file__).resolve().parents[2] / "transform")
 
 
 @dag(
@@ -124,9 +127,17 @@ def fx_rates_daily():
             "partition": partition_suffix,
         }
 
+    @task.bash(cwd=TRANSFORM_DIR)
+    def run_dbt(ds: str) -> str:
+        return (
+            "uv run dbt build --target prod --select source:raw.fx_rates+ "
+            f'--vars \'{{"run_date": "{ds}"}}\''
+        )
+
+        
     json_file_path = extract_rates()
     file_in_bucket = load_to_gcs(input_file=json_file_path)
-    load_json_to_bq(json_path=file_in_bucket)
+    load_json_to_bq(json_path=file_in_bucket) >> run_dbt()
 
 
 fx_rates_daily()

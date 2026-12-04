@@ -281,4 +281,11 @@ models:
       - name: rate
         description: "Currency rate"
         data_tests:
-          - not_null        
+          - not_null
+      - name: is_carried_forward
+        description:  "Is the rate moved from last previous provided by date"
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [0,1]
+                quote: false         
