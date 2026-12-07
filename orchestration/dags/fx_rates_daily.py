@@ -3,6 +3,7 @@ from pathlib import Path
 import json
 from airflow.sdk import dag
 from libs.fx_client import make_session, fetch_rates
+from libs.alerts import notify_failure,notify_retry
 from airflow.providers.google.cloud.hooks.gcs import GCSHook
 from airflow.sdk import task
 from airflow.sdk.exceptions import AirflowSkipException
@@ -21,6 +22,8 @@ TRANSFORM_DIR = str(Path(__file__).resolve().parents[2] / "transform")
     default_args={
         "retries": 2,
         "retry_delay": timedelta(minutes=1),
+        "on_failure_callback": notify_failure,
+        "on_retry_callback": notify_retry,
     },
     tags=["fx", "gcs", "bigquery"],
 )

@@ -277,7 +277,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['GBP','USD']                       
+                values: ['GBP'] #'USD'                       
       - name: rate
         description: "Currency rate"
         data_tests:
