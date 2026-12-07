@@ -8,7 +8,12 @@ Airflow project with tasks executing on order:
   1. Extract rates - downloads currency rates in json using https://api.frankfurter.dev/v2/rates 
   2. Load rate json to GCP bucket 
   3. Load data from bucket to BigQuery
-  4. dbt_build  - Run currency rate transformations: create staging tables and handle fact table of rates
+  4. run_dbt  - Run currency rate transformations: create staging tables and handle fact table of rates
+
+**How to run**
+  1. Copy .env.example to .env file. Set variables
+  2. uv run --env-file .env airflow standalone
+  3. To run test run: uv run --env-file .env airflow dags test dag_id YYYY-MM-DD
 
 
   **Running this on Cloud Composer**
