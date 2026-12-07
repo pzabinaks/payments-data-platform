@@ -18,6 +18,7 @@ def _write_alert(context: dict, event: str) -> None:
     exception = context.get("exception")
 
     alert_record = {
+        "event": event,
         "ds": context.get("ds"),
         "dag": ti.dag_id if ti else None,
         "task": ti.task_id if ti else None,
@@ -25,8 +26,7 @@ def _write_alert(context: dict, event: str) -> None:
         "try": ti.try_number if ti else None,
         "error": str(exception) if exception else "Unknown error",
         "log_url": ti.log_url if ti else None,
-        "time": datetime.now(timezone.utc).isoformat(),
-        "event": event
+        "time": datetime.now(timezone.utc).isoformat() 
     }
 
     print(alert_record)

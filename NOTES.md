@@ -266,6 +266,25 @@ Switching from a single dbt build task to Astronomer Cosmos gives  granular per-
 Scheduled pipelines serve consumers, so they write to prod; dev is for people developing model
 
 
+-------------------------------------------------------------------------------------------------------------------------------------
+**Cloude composer and monitoring**
+-------------------------------------------------------------------------------------------------------------------------------------
+* on_failure_callback fires once, after the final attempt
+* on_retry_callback on each non-final failure
+
+
+**A run is skipped every day for a week because the API changed. Does on_failure_callback fire? What would catch it?**
+No, on_failure_callback will not fire. When a task raises AirflowSkipException, Airflow marks both the task and the overall DAG run as skipped (or success for the DAG run if all leaf tasks are skipped), which is treated as a healthy, expected outcome rather than a failure.
+
+
+**Why is a failure callback on every task (via default_args) noisier than one on the DAG, and when is each useful?**
+For example if DAG fans out into 10 parallel tasks (for example, loading 10 currencies or 10 tables simultaneously) and API or BigQuery quota goes down, default_args fires 10 separate alerts.
+Useful if Task 1 of a 4-hour DAG fails at minute 5, default_args alerts you immediately at minute 5 rather than waiting until other parallel branches finish hours later.
+
+**Which of your local workarounds (SQLite locks, "Log file not found", dags test logs only in the terminal) disappear on Composer, and why?**
+All three of those local workarounds disappear completely on Google Cloud Composer because Composer provisions a distributed, managed production architecture with dedicated PostgreSQL storage, centralized GCS/Cloud Logging, and separate worker/scheduler pods.
+
+
 HOW TO RUN: 
 
 * To start listener process: 
