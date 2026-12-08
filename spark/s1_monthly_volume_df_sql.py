@@ -19,7 +19,7 @@ df_mandates.printSchema()
 monthly_merchant_metrics = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
-    # .filter(F.col("p.status") == "settled")
+    .filter(F.col("charge_date") >= "2026-01-01")
     .join(
         df_mandates.alias("m"),
         on="mandate_id",
@@ -52,6 +52,7 @@ monthly_merchant_metrics_sql = spark.sql("""
     FROM payments p
     INNER JOIN mandates m
         ON p.mandate_id = m.mandate_id
+    WHERE p.charge_date >= TIMESTAMP '2026-01-01 00:00:00'
     GROUP BY
         m.merchant_id,
         CAST(DATE_TRUNC('month', p.charge_date) AS DATE)
