@@ -3,6 +3,7 @@ from pathlib import Path
 
 DATA_DIR = str(Path(__file__).resolve().parents[1] / "data/raw/domain")
 FILE_NAME = "payments.parquet"
+BRONZE_DIR = "lake/bronze/payments"
 
 def get_spark(app_name: str) -> SparkSession:
   # 1. Create a local SparkSession

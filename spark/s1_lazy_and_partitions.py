@@ -8,7 +8,16 @@ MANDATE_FILE_NAME = "mandates.parquet"
 # 1. Create a local SparkSession
 spark = get_spark("task4")
 
+#spark.conf.set("spark.sql.files.openCostInBytes", str(1024*1024))
+spark.conf.set("spark.sql.adaptive.enabled", "false")
+spark.conf.set("spark.sql.shuffle.partitions", "8")
 
+print("Default parallelism (CPU cores):", spark.sparkContext.defaultParallelism)
+print("maxPartitionBytes:", spark.conf.get("spark.sql.files.maxPartitionBytes"))
+print("openCostInBytes:", spark.conf.get("spark.sql.files.openCostInBytes"))
+
+print("Shuffle.partitions:", spark.conf.get("spark.sql.shuffle.partitions"))
+print("Sql.adaptive.enabled:", spark.conf.get("spark.sql.adaptive.enabled"))
 
 print(f"Before read payments: {time.perf_counter()}")
 df_payments = spark.read.parquet(f"{DATA_DIR}/{PAYMENT_FILE_NAME}")
@@ -32,7 +41,8 @@ print(f"Before count mandates: {time.perf_counter()}")
 df_mandates.count()
 print(f"After count mandates: {time.perf_counter()}")
 
-# 1.Full join with grouping
+# 1.Full join with grouping 
+spark.sparkContext.setJobDescription("Task use case 1")
 print(f"Before 1st use case {time.perf_counter()}")
 use_case_1 = (
     df_payments.alias("p")
@@ -59,6 +69,7 @@ print(f"After 1st use case count() {time.perf_counter()}")
 
 
 # 2. Single table query with where condition 
+spark.sparkContext.setJobDescription("Task use case 2")
 print(f"Before 2nd use case {time.perf_counter()}")
 use_case_2 = (
     df_payments.alias("p")
@@ -75,6 +86,7 @@ print(f"After 2nd use case count() {time.perf_counter()}")
 
 
 # 3. Single table query without where clause
+spark.sparkContext.setJobDescription("Task use case 3")
 print(f"Before 3rd use case {time.perf_counter()}")
 use_case_2 = (
     df_payments.alias("p")
@@ -91,6 +103,7 @@ print(f"After 3rd use case count() {time.perf_counter()}")
 
 
 # 4.Full join with grouping without where clause and ordering
+spark.sparkContext.setJobDescription("Task use case 4")
 print(f"Before 4th use case {time.perf_counter()}")
 use_case_1 = (
     df_payments.alias("p")
@@ -117,6 +130,7 @@ print(f"After 4th use case count() {time.perf_counter()}")
 
 
 # 5.Select from all payments and grouped only by month
+spark.sparkContext.setJobDescription("Task use case 5")
 print(f"Before 5th use case {time.perf_counter()}")
 use_case_1 = (
     df_payments.alias("p")
