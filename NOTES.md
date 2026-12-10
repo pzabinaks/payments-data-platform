@@ -153,6 +153,23 @@ AIRFLOW__CORE__DAGS_FOLDER=/home/../orchestration/dags
 AIRFLOW__CORE__LOAD_EXAMPLES=False
 
 
+HOW TO RUN: 
+
+* To start listener process: 
+
+cd ~/dev/payments-data-platform/orchestration
+uv run python -c "import sys; print(sys.prefix)"   # expect .../orchestration/.venv
+uv run --env-file .env airflow standalone
+
+
+* To run dag without checking in UI: (dag_id is defined in .py in folder/dags)
+   cd ~/dev/payments-data-platform/orchestration
+   uv run --env-file .env airflow dags test dag_id
+
+
+* To stop it press Ctrl+C in CMD or:
+ps aux | grep -i airflow | grep -v grep   # see what's still running
+pkill -f "airflow"                         # stop all of them
 
 
 "Retry" approach analyze:
@@ -285,22 +302,69 @@ Useful if Task 1 of a 4-hour DAG fails at minute 5, default_args alerts you imme
 All three of those local workarounds disappear completely on Google Cloud Composer because Composer provisions a distributed, managed production architecture with dedicated PostgreSQL storage, centralized GCS/Cloud Logging, and separate worker/scheduler pods.
 
 
-HOW TO RUN: 
 
-* To start listener process: 
+-------------------------------------------------------------------------------------------------------------------------------------
+**# **Apache Spark**
+-------------------------------------------------------------------------------------------------------------------------------------
 
-cd ~/dev/payments-data-platform/orchestration
-uv run python -c "import sys; print(sys.prefix)"   # expect .../orchestration/.venv
-uv run --env-file .env airflow standalone
+## What is Spark
+* **Apache Spark** is an open-source, distributed data processing engine designed for fast, large-scale data analytics and ETL workloads across clusters (or locally across multiple CPU cores using `local[*]`).
+* It runs on the JVM (Java) and provides a Python API (**PySpark**) allows to process structured data using DataFrames or standard SQL.
+
+## Lazy Evaluation
+* **Transformations** (`read`, `filter`, `join`, `withColumn`, `groupBy`) are **lazy**—Spark does not process data immediately; it builds a logical execution plan (DAG).
+* **Actions** (`show()`, `count()`, `collect()`, `write`) are **eager**—they trigger actual computation.
+* Lazy evaluation allows Spark's **Catalyst Optimizer** to perform **column pruning** (reading only needed columns) and **predicate pushdown** (pushing `WHERE` filters down to the Parquet scan before joins).
+
+## DataFrame API vs. Spark SQL (`createOrReplaceTempView`)
+* **DataFrame API:** Chain Python transformations (`.join()`, `.withColumn()`, `.groupBy().agg()`). Use `.alias("p")` to avoid ambiguous column names across joined tables.
+* **Spark SQL:** Call `df.createOrReplaceTempView("table_name")` to register a lightweight, zero-copy session-scoped view and query it with `spark.sql("""SELECT ...""")`.
+* Both compile down to the exact same physical execution plan.
+
+## Inspecting Execution Plans (`.explain("formatted")`)
+* Calling `df.explain("formatted")` prints a readable physical execution plan without running the job.
+* Useful for verifying:
+  * **`ReadSchema`:** Confirming unused Parquet columns are skipped.
+  * **`PushedFilters` / `PartitionFilters`:** Confirming date/partition filters happen during file scanning.
+  * **Join strategy:** Checking whether Spark chose a fast `BroadcastHashJoin` or a shuffle-heavy `SortMergeJoin`.
+
+## Partitions & Adaptive Query Execution (AQE)
+* **Input partitions (`df.rdd.getNumPartitions()`):** Determined by file size, CPU cores (`defaultParallelism`), `maxPartitionBytes` (128 MB default), and `openCostInBytes` (4 MB floor per split—which is why a 6.7 MB file splits into 2 partitions even on 16 cores).
+* **Adaptive Query Execution (`spark.sql.adaptive.enabled`):** Enabled (`"true"`) by default. Dynamically optimizes plans at runtime by merging tiny/empty shuffle partitions (down from the default 200), switching join strategies mid-query, and handling data skew. Setting it to `"false"` forces Spark to stick to its static pre-run plan.
+
+## Hive-Style Partition Layout
+* Organizes output folders using `key=value` directory names (e.g., `payments_by_month/payment_month=2026-01-01/part-00000.parquet`).
+* **Writing:** Add a partition column and use `.write.mode("overwrite").partitionBy("payment_month").parquet("output/path/")` (optionally `.repartition("payment_month")` first to produce one file per folder).
+* **Reading:** Point `spark.read.parquet("output/path/")` at the **parent root folder**. Spark automatically discovers `payment_month` as a column and skips reading irrelevant folders when filtering on it (**partition pruning**).
+
+## AQE option analyze
+* 200 shuffle partitions without AQE is the slowest: about 45–85% slower than the alternatives, for the same work. With only ~10k rows after the partial aggregation, most of the time goes into scheduling 200 tiny tasks.
+
+* AQE gets close to the hand-tuned value (0.51 s vs 0.40 s) without you knowing the right number in advance. The small remaining gap is AQE's own overhead: it runs the first stage, inspects the sizes, then re-plans the rest.
+
+* Round 1 is meaningless for comparison: the cold JVM and the first disk read make the first variant look 5× slower. Always warm up before benchmarking. This applies to Oracle too (buffer cache).
+
+* Scale matters: on 1M rows the differences are fractions of a second. On a real cluster with hundreds of GB, the wrong partition count means stages that take minutes instead of seconds, or tasks that run out of memory. That's why AQE is on by default since Spark 3.2, and why "check the shuffle partitions" is a standard Spark tuning question.
 
 
-* To run dag without checking in UI: (dag_id is defined in .py in folder/dags)
-   cd ~/dev/payments-data-platform/orchestration
-   uv run --env-file .env airflow dags test dag_id
+## S1_day1 questions to answer
+**What's the difference between a narrow and a wide transformation? Give two examples of each from your code:**
+* In narrow transformations (No Shuffle) each input partition contributes to at most one output partition. Spark processes each partition independently in memory on the same CPU core without transferring data across workers. Very fast—no network I/O or disk spill required.
 
+* In wide transformations (Triggers a Shuffle) data from a single input partition must be split and sent to multiple output partitions so rows with the same key end up together. Spark has to write intermediate files to disk and transfer them across the network (Shuffle / Exchange). Expensive—involves disk writes, network transfer, and serialization.
 
-* To stop it press Ctrl+C in CMD or:
-ps aux | grep -i airflow | grep -v grep   # see what's still running
-pkill -f "airflow"                         # stop all of them
+* s1_read_bronze.py line: "... filter(charge_date >= '2026-01-01') ..."  is narrow—each partition filter and format its own rows locally.
+ 
+* s1_read_bronze.py line: " ..join.. on="mandate_id" and " .groupBy("m.merchant_id", "payment_month") .."  is or wide transformation - Spark must shuffle rows across partitions so all payments for the same merchant_id  land in the same partition to be summed.
 
+**Why did the transformations take milliseconds, and the count() seconds?:**
+* Because before the count() spark only makes the logical execution plan and no real computation is done.
 
+**About filters and partition pruning**
+* PushedFilters: Opens a Parquet file, reads its metadata footer, and skips internal row groups/blocks inside the file
+
+* PartitionFilters: Skips entire folders (charge_month=2025-12-01/) without even opening the Parquet files inside
+
+* PushedFilters: [IsNotNull(charge_date), GreaterThanOrEqual(charge_date,2026-01-01 00:00:00.0)] - Spark adds IsNotNull because >= comparisons never match NULL values, allowing it to skip blocks containing only nulls
+
+* Spark's PushedFilters corresponds to BigQuery Clustering and Oracle Zone Maps / Storage Indexes—all three inspect min/max statistics inside storage blocks to skip irrelevant rows when filtering on non-partition columns (like filtering on charge_date inside an unpartitioned Parquet file, or filtering on merchant_id inside a partitioned BigQuery table)
