@@ -52,10 +52,7 @@ if silver_table.count() ==0:
   # 4 Add data to created table 
   (
       payments_df
-      .writeTo("lake.silver.payments")
-      .using("iceberg")
-      .partitionedBy(F.months("charge_date"))
-      .createOrReplace()
+      .writeTo("lake.silver.payments").overwritePartitions()	
   )
 
 print("---- lake.bronze.payments ----------------------------------")
@@ -63,6 +60,7 @@ spark.sql("DESCRIBE TABLE lake.bronze.payments").show(truncate=False)
 
 print("---- lake.silver.payments ----------------------------------")
 spark.sql("DESCRIBE TABLE lake.silver.payments").show(truncate=False)
+
 
 
 # to check

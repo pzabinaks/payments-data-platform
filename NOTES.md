@@ -368,3 +368,21 @@ All three of those local workarounds disappear completely on Google Cloud Compos
 * PushedFilters: [IsNotNull(charge_date), GreaterThanOrEqual(charge_date,2026-01-01 00:00:00.0)] - Spark adds IsNotNull because >= comparisons never match NULL values, allowing it to skip blocks containing only nulls
 
 * Spark's PushedFilters corresponds to BigQuery Clustering and Oracle Zone Maps / Storage Indexes—all three inspect min/max statistics inside storage blocks to skip irrelevant rows when filtering on non-partition columns (like filtering on charge_date inside an unpartitioned Parquet file, or filtering on merchant_id inside a partitioned BigQuery table)
+
+
+
+## Spark day 2 
+
+**Constraints**
+* constraints belong in explicit DDL; createOrReplace/CTAS takes the schema from the DataFrame and can silently drop them; Iceberg can't add NOT NULL later.
+
+* Because lower_bounds and upper_bounds in .files are stored as raw BINARY bytes, querying .files directly prints hex bytes. To see human-readable min/max bounds per file, query readable_metrics in the .files table instead. 
+
+SELECT
+    file_path,
+    record_count,
+    readable_metrics.charge_date.lower_bound AS min_charge_date,
+    readable_metrics.charge_date.upper_bound AS max_charge_date,
+    readable_metrics.amount.lower_bound AS min_amount,
+    readable_metrics.amount.upper_bound AS max_amount
+FROM lake.bronze.payments.files
