@@ -6,14 +6,17 @@ from pyspark.sql import functions as F
 spark = get_spark("merge_test")
 
 # 2. make subset for merge
-spark.sql(""" 
+updates_df = spark.sql(""" 
                         SELECT payment_id
                               ,'charged_back' as status
                           FROM lake.silver.payments
                         where status='paid_out'
+                        ORDER BY payment_id 
                         limit 1000                       
                         """
-                       ).createOrReplaceTempView("updates")
+                       ).localCheckpoint()  
+
+updates_df.createOrReplaceTempView("updates")
 
 print("-- Statuses before merge -------------------------------------" )
 spark.sql("""SELECT status, count(*) FROM lake.silver.payments GROUP BY status""").show()

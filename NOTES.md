@@ -386,3 +386,29 @@ SELECT
     readable_metrics.amount.lower_bound AS min_amount,
     readable_metrics.amount.upper_bound AS max_amount
 FROM lake.bronze.payments.files
+
+
+## Questions from day 2
+
+**How does Iceberg make a commit atomic without a database server?**
+*  Iceberg makes commits atomic without a database server by combining immutable metadata files (copy-on-write metadata tree) with a single atomic pointer swap (Compare-And-Swap / CAS) at the catalog or filesystem level
+
+**Hidden partitioning vs partitionBy("charge_month"): what problem does it solve for people querying the table?**
+* Hidden partitioning (PARTITIONED BY (months(charge_date))) solves the accidental full-table scan problem caused when analysts query the natural timestamp/date column (charge_date) instead of knowing about—and explicitly filtering on—a separate physical partition column (charge_month).
+
+**MERGE of 1,000 rows rewrote 990,529: why, and when would merge-on-read be better?**
+* File that contains even one updated row will be rewritten completely. For small regular updates merge-on-read together with compacting is the way to go.
+
+**Iceberg snapshots vs Oracle flashback/undo: what corresponds to UNDO_RETENTION, and why must expire_snapshots run regularly?**
+* In Iceberg, snapshot expiration (expire_snapshots / older_than / retain_last) corresponds directly to Oracle's UNDO_RETENTION, and expire_snapshots must run regularly to reclaim storage space from orphaned Parquet data files and keep metadata scanning fast.
+
+
+**Map your setup to real Banking stack: what replaces the hadoop catalog, the local warehouse folder, and your laptop running Spark?**
+Local - banking usage
+* Hadoop Catalog (type = hadoop, version-hint.text on local disk)  - Iceberg REST catalog (e.g., BigLake Metastore on CGP )
+* Local WSL Folder(/home/pzabinaks/.../warehouse/)   - Locked-down GCS Bucket (or S3)
+* Local Spark (master("local[*]"))  - Serverless Spark / Managed Clusters (e.g., Dataproc Serverless, Dataproc on GKE, or AWS EMR)
+* Identity & Secrets(Local gcloud ADC + .env file) - Dedicated Service Accounts + Workload Identity + GCP Secret Manager
+
+**Why can't Iceberg add NOT NULL to an existing column, and what does that mean for how you create tables?**
+* Iceberg cannot add a NOT NULL constraint to an existing optional (NULL) column because doing so would break backward compatibility with older snapshots and existing Parquet data files that might already contain NULL values.
