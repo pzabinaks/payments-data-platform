@@ -8,3 +8,4 @@ data/
 .terraform/
 logs/
 spark/lake/
+spark/scratch
