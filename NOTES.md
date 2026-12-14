@@ -459,7 +459,7 @@ Local - banking usage
 * Skew = one key holds most of a partition, so one task becomes the straggler and the stage waits for it (with spill and OOM risk). Detect it in Stages → Summary Metrics, where Max ≫ Median. Fix 1: AQE skew join (skewJoin.enabled). It splits the big partition and copies the other side's matching partition. Verify SortMergeJoin(skew=true) in the final plan, because it applies only when a shuffle read sits directly under the Sort on both sides of the SMJ. Fix 2: broadcast the small side, which avoids the shuffle completely. Fix 3: salting, by hand, when both sides are large for the hot key.
 
 **Caching**
-* In s3_catching.py with three reuses, caching here only broke even. The first action after cache() is the most expensive query of all, because it does the full scan and join and builds the in-memory cache. Each later query saves ~0.4 s, so you need several reuses before the cache pays off. On a cheap source (a 7.6 MiB local file) the gain is small. It gets big when the source is expensive: a remote warehouse, a JDBC read from Oracle, or a heavy join you would otherwise recompute 10 times in one job.
+* In s3_caching.py with three reuses, caching here only broke even. The first action after cache() is the most expensive query of all, because it does the full scan and join and builds the in-memory cache. Each later query saves ~0.4 s, so you need several reuses before the cache pays off. On a cheap source (a 7.6 MiB local file) the gain is small. It gets big when the source is expensive: a remote warehouse, a JDBC read from Oracle, or a heavy join you would otherwise recompute 10 times in one job.
 * cache() vs localCheckpoint() - cache() keeps a DataFrame's full lineage graph(always has to be paired with .unpersist() ). localCheckpoint() cuts off the lineage graph completely
 
 
@@ -476,9 +476,17 @@ Local - banking usage
 * Expire_snapshots deletes old snapshot metadata and unreferenced historical files to reclaim storage space
 * As compaction creates new compacted files without deleting the old small files expire_snapshots is necessary here to remove replaced files
 
+| | cache() | localCheckpoint() |
+| :--- | :--- | :--- |
+| When it runs|	lazy (filled by the first action) |	eager (computes immediately) |
+| Format	|columnar, compressed (25 MiB) |	plain rows (179 MiB) |
+| Lineage	| kept |	cut |
+| Executor dies|	lost partitions are recomputed from lineage	| data is gone, job fails |
+| Cleanup	| unpersist()	| unpersist() too (it's also in the block manager) |
+
 
 **Broadcast vs sort-merge join: when is each right, and what's the risk of broadcasting?**
-* Broadcast Hash Join (BroadcastHashJoin) - good to use when we join big fact table(payments) to dimention table(merchants) where smaller table fits in memmory
+* Broadcast Hash Join (BroadcastHashJoin) - good to use when we join big fact table(payments) to dimension table(merchants) where smaller table fits in memory
 * Sort-Merge Join (SortMergeJoin) - good to use when we have to join 2 big tables (for example multi GB sized) or when skew handling via AQE is needed on large keys
 * Broadcasting a table that is too large (forced by F.broadcast(df)) can cause severe memory and stability failures: Executor OutOfMemoryError (OOM) / Driver OutOfMemoryError or Timeout
 
@@ -487,6 +495,12 @@ Local - banking usage
   - Duration
   - Shuffle Read Size / Records
   - Spill (Memory / Disk)
+
+* Fixing
+  - Adaptive Query Execution (AQE) Skew Join. When spark.sql.adaptive.enabled and spark.sql.adaptive.skewJoin.enabled are "true", Spark inspects shuffle partition sizes at runtime. If a partition exceeds both skewedPartitionFactor (default 5x median size) and skewedPartitionThresholdInBytes (default 256 MB), AQE automatically splits the skewed partition into smaller sub-partitions and duplicates the matching key rows from the other table so multiple tasks process it in parallel.
+  - Salting the Join / GroupBy Key (Works for both Joins and Aggregations). Break up a hot key by appending a random integer ("salt" from 0 to N-1, e.g., 0..9) so Spark spreads that single hot key across N different partitions instead of 1
+  - Isolating the Hot Key. Split the query into two separate branches—process the normal keys normally, and handle the hot key(s) separately with a broadcast join or dedicated logic, then unionAll the results
+
 
 **When is caching worth it, and when is it a mistake?**
 * Caching (df.cache() / df.persist()) is worth it when a DataFrame is expensive to compute and reused across multiple actions, and it is a mistake when the DataFrame is used only once, is larger than available executor RAM

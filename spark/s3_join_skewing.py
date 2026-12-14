@@ -26,13 +26,11 @@ merchants = pm.select("merchant_id").distinct().withColumn("segment", F.lit("x")
 merchants = merchants.localCheckpoint()
 
 
-pm.count()
 
 spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
 spark.conf.set("spark.sql.adaptive.enabled", "false")
 t0 = time.perf_counter()
 # 4. the skewed join: ON merchant_id, broadcast OFF → SortMergeJoin
-print(f"Broadcast off before: {time.perf_counter() - t0:.2f} s")
 
 skewed = pm.join(merchants, "merchant_id")
 spark.sparkContext.setJobDescription("Broadcast off")
