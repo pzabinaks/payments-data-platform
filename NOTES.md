@@ -412,3 +412,81 @@ Local - banking usage
 
 **Why can't Iceberg add NOT NULL to an existing column, and what does that mean for how you create tables?**
 * Iceberg cannot add a NOT NULL constraint to an existing optional (NULL) column because doing so would break backward compatibility with older snapshots and existing Parquet data files that might already contain NULL values.
+
+
+## Spark day 3: Performance tuning 
+
+**Query any Iceberg metadata table by appending .table_name to your table identifier (e.g., SELECT * FROM lake.silver.payments.files)**
+
+| Metadata Table | What Information It Shows | Common Use Cases |
+| :--- | :--- | :--- |
+| **`.snapshots`** | Every commit made to the table (`committed_at`, `snapshot_id`, `parent_id`, `operation`, and `summary` map). | Finding `snapshot_id`s for time travel/rollback, or checking added/deleted record counts per commit. |
+| **`.history`** | Commit lineage (`made_current_at`, `snapshot_id`, `parent_id`, `is_current_ancestor`). | Auditing rollbacks (`is_current_ancestor = false` highlights orphaned branches after a rollback). |
+| **`.files`** | Every active data/delete file in the current snapshot (`file_path`, `record_count`, `file_size_in_bytes`, `lower_bounds`, `upper_bounds`, `readable_metrics`). | Detecting the **small files problem**, checking file sizes before compaction, and inspecting min/max column bounds. |
+| **`.partitions`** | Aggregated stats per partition (`partition`, `record_count`, `file_count`, `total_data_file_size_in_bytes`, `last_updated_at`). | Spotting **data skew** across months/days or finding partitions with too many small files. |
+| **`.manifests`** | Manifest files tracking groups of data files (`path`, `length`, `added_snapshot_id`, `added_data_files_count`, `deleted_data_files_count`). | Troubleshooting slow query planning caused by too many small manifest files. |
+| **`.entries`** | Individual manifest entries showing file lifecycle status (`status`: `0`=EXISTING, `1`=ADDED, `2`=DELETED, `snapshot_id`, `data_file`). | Tracing which commit added or logically deleted a specific Parquet file. |
+| **`.refs`** | Branches and tags pointing to specific snapshots (`name`, `type`, `snapshot_id`, `max_reference_age_in_ms`). | Inspecting Iceberg **branches** (Write-Audit-Publish) and **tags** (e.g., `end_of_year_2026`). |
+| **`.metadata_log_entries`** | History of `v*.metadata.json` files (`timestamp`, `file`, `latest_snapshot_id`). | Debugging catalog commits and metadata version history.
+
+
+**What affects parquet files and how to compact and clean old**
+* Copy-on-write MERGE/UPDATE: every data file that contains at least one affected row is rewritten as a new Parquet file with all its rows (changed and unchanged). Files without affected rows stay untouched. The old files remain on disk, because older snapshots still reference them (that's what makes time travel possible).
+
+* Compaction (CALL lake.system.rewrite_data_files(table => 'lake.silver.payments')) merges many small files into fewer, larger ones for faster reads. It creates a new snapshot, and the replaced small files are still kept for the older snapshots.
+
+* Expiring snapshots (CALL lake.system.expire_snapshots(table => 'lake.silver.payments', older_than => TIMESTAMP '…', retain_last => N)) deletes old snapshots and the data files that no remaining snapshot references. This is what actually frees the disk space, and after it, time travel to the expired snapshots is no longer possible.
+
+* Typical maintenance order: compaction → expire_snapshots (and occasionally remove_orphan_files for files left behind by failed writes).
+
+**Tags**
+* Tag is a named, immutable pointer to a specific snapshot_id—just like a Git tag—that lets bookmark important historical milestones (like month-end closes, regulatory audits, or ML training datasets) so you can query them by a human-readable name and protect them from being deleted by expire_snapshots.
+
+* Example: ALTER TABLE lake.silver.payments CREATE TAG `month_end_2026_11` RETAIN 365 DAYS;  SELECT … FROM lake.silver.payments VERSION AS OF 'month_end_2026_11';
+
+
+**Small file sizes**
+* The small-files problem really hurts on object storage (S3, GCS): every file open is a network request with tens of milliseconds of latency, and listing and planning grow with the file count. 400 files becomes 400 requests; 400,000 files, which real streaming tables reach within days, becomes a job that spends most of its time opening file
+
+* On local machine tests same payment table (22 files) copied to payments_small (400 files). Storage size for second is +27% and reads from second is slower about 1.8 times. After compaction 400 files moved to 1 -  read was 2.2 faster. On object storage (S3/GCS) the effect is much larger, because every file open is a network request
+
+**Join strategies**
+
+* Broadcast is about 3.5× faster here and avoids two shuffles; the hint overrides the threshold; and the 12 MiB in-memory size of the broadcast table is the risk to watch
+* With using hints has to be careful as if table size grows it can come up later as a performance issue
+
+**Skewing**
+* Skew = one key holds most of a partition, so one task becomes the straggler and the stage waits for it (with spill and OOM risk). Detect it in Stages → Summary Metrics, where Max ≫ Median. Fix 1: AQE skew join (skewJoin.enabled). It splits the big partition and copies the other side's matching partition. Verify SortMergeJoin(skew=true) in the final plan, because it applies only when a shuffle read sits directly under the Sort on both sides of the SMJ. Fix 2: broadcast the small side, which avoids the shuffle completely. Fix 3: salting, by hand, when both sides are large for the hot key.
+
+**Caching**
+* In s3_catching.py with three reuses, caching here only broke even. The first action after cache() is the most expensive query of all, because it does the full scan and join and builds the in-memory cache. Each later query saves ~0.4 s, so you need several reuses before the cache pays off. On a cheap source (a 7.6 MiB local file) the gain is small. It gets big when the source is expensive: a remote warehouse, a JDBC read from Oracle, or a heavy join you would otherwise recompute 10 times in one job.
+* cache() vs localCheckpoint() - cache() keeps a DataFrame's full lineage graph(always has to be paired with .unpersist() ). localCheckpoint() cuts off the lineage graph completely
+
+
+## Questions from day 3
+**1. Your "Spark job is slow" checklist: in what order would you look at the UI, and what would you look for at each step?**
+1. Jobs Tab (Find which action took the time)
+2. SQL / DataFrame Tab (Check the physical plan & data read). Click the slow query and inspect the visual plan boxes: Number of output rows & bytes read / Join strategy(SortMergeJoin vs BroadcastHashJoin) / Exchange (Shuffle) sizes
+3. Stages Tab (Find which stage is the bottleneck). Compare Duration, Input, Shuffle Read, and Shuffle Write across all stages in the slow job
+4. Stage Details -> Summary Metrics & Tasks Table. For Summary Metrics check: Data Skew (Max >> Median) / Spill (Memory / Disk) / Garbage Collection (GC Time)
+5. Executors Tab (Verify hardware & memory health). Check Storage Memory /  Failed Tasks
+
+**Compaction vs expire_snapshots: what does each do, and why do you need both?**
+* Compaction (rewrite_data_files) merges many small Parquet files into fewer, larger files to speed up query reads
+* Expire_snapshots deletes old snapshot metadata and unreferenced historical files to reclaim storage space
+* As compaction creates new compacted files without deleting the old small files expire_snapshots is necessary here to remove replaced files
+
+
+**Broadcast vs sort-merge join: when is each right, and what's the risk of broadcasting?**
+* Broadcast Hash Join (BroadcastHashJoin) - good to use when we join big fact table(payments) to dimention table(merchants) where smaller table fits in memmory
+* Sort-Merge Join (SortMergeJoin) - good to use when we have to join 2 big tables (for example multi GB sized) or when skew handling via AQE is needed on large keys
+* Broadcasting a table that is too large (forced by F.broadcast(df)) can cause severe memory and stability failures: Executor OutOfMemoryError (OOM) / Driver OutOfMemoryError or Timeout
+
+**How do you recognise skew in the UI, and what are your three fixes (AQE, salting, isolating the hot key)?**
+* Stages tab and check two places ->  Summary Metrics table (Top of Stage Details): Compare the Median (50th percentile) column against the Max column:
+  - Duration
+  - Shuffle Read Size / Records
+  - Spill (Memory / Disk)
+
+**When is caching worth it, and when is it a mistake?**
+* Caching (df.cache() / df.persist()) is worth it when a DataFrame is expensive to compute and reused across multiple actions, and it is a mistake when the DataFrame is used only once, is larger than available executor RAM
