@@ -12,6 +12,8 @@ BOOTSTRAP_SERVERS = "localhost:9092"
 TOPIC = "payment_events"
 FILE_NAME = "mandates.parquet"
 
+ts_compact = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+
 mandates = pq.read_table(
     f"{DATA_DIR}/{FILE_NAME}",
     columns=["mandate_id", "merchant_id", "currency"],
@@ -29,9 +31,9 @@ def delivery_report(err, msg) -> None:
         )
 
 
-def build_payment_lifecycle(seq_num: int, mandate: dict) -> list[dict]:
+def build_payment_lifecycle(seq_num: int, mandate: dict, curtime: str ) -> list[dict]:
     """Builds the ordered sequence of lifecycle templates without timestamps."""
-    payment_id = f"STR_{seq_num:06d}"
+    payment_id = f"STR_{curtime}_{seq_num:06d}"
     merchant_id = mandate["merchant_id"]
     mandate_id = mandate["mandate_id"]
     currency = mandate.get("currency") or "EUR"
@@ -77,7 +79,7 @@ def run_producer(
             # Keep up to `max_in_flight` payments active at the same time so events interleave
             while len(in_flight) < max_in_flight and next_seq <= total_payments:
                 mandate = random.choice(mandates)
-                in_flight.append(build_payment_lifecycle(next_seq, mandate))
+                in_flight.append(build_payment_lifecycle(next_seq, mandate,ts_compact))
                 next_seq += 1
 
             # Pick a random active payment and pop its next event template

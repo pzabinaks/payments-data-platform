@@ -513,6 +513,44 @@ Local - banking usage
 * Everything before the first ':' becomes the Kafka message key (in this case payment_id value, like pay_101)
 
 
+
+
+The position belongs to the group, stored in __consumer_offsets, and it survives consumer restarts.
+LAG = LOG-END-OFFSET − CURRENT-OFFSET: the backlog, and the main health metric.
+--from-beginning / auto.offset.reset=earliest applies only when the group has no committed offset.
+To replay: use a new group, or --reset-offsets --to-earliest --execute (with the group stopped).
+A consumer never "finishes". It reads the backlog, then waits for new messages.
+
+
 Questions:
 What happens to buffered messages if you skip flush() and the script ends?
 What does acks=all actually guarantee with your RF=1? And what would it guarantee with RF=3 and min.insync.replicas=2?
+
+Spark doesn't use the consumer group from Task 3. Where does it keep its Kafka offsets, and why?
+What happens if you delete the checkpoint folder and restart?
+Why does Kafka + checkpoint + Iceberg give exactly-once in the table, even though Kafka delivery itself is at-least-once?
+
+
+
+Delete the existing topic
+docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 \
+  --delete \
+  --topic payment_events
+
+
+Create topic with 3 partitions
+docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 \
+  --create \
+  --if-not-exists \
+  --topic payment_events \
+  --partitions 3 \
+  --replication-factor 1
+
+
+describe topic: 
+docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 \
+  --describe \
+  --topic payment_events
