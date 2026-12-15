@@ -504,3 +504,15 @@ Local - banking usage
 
 **When is caching worth it, and when is it a mistake?**
 * Caching (df.cache() / df.persist()) is worth it when a DataFrame is expensive to compute and reused across multiple actions, and it is a mistake when the DataFrame is used only once, is larger than available executor RAM
+
+
+--------------------------------------------------------------------------------
+## Spark day 4: Kafka + Structured Streaming
+--------------------------------------------------------------------------------
+
+* Everything before the first ':' becomes the Kafka message key (in this case payment_id value, like pay_101)
+
+
+Questions:
+What happens to buffered messages if you skip flush() and the script ends?
+What does acks=all actually guarantee with your RF=1? And what would it guarantee with RF=3 and min.insync.replicas=2?

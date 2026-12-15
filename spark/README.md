@@ -46,3 +46,7 @@ uv run python s2_iceberg_setup.py      # creates namespaces bronze / silver / go
 - **Benchmarks:** warm up first (JIT, first file open). Time only the action (`noop` write), not the transformation definitions. Compare runs in the same order.
 - **Verify optimizations in the plan:** e.g. AQE skew handling only applies if `SortMergeJoin(skew=true)` appears in the final plan.
 - Local `hadoop` catalog relies on atomic file rename. On S3 you need a real catalog (Glue, REST, Nessie).
+
+
+Kafka
+uv add pyarrow
