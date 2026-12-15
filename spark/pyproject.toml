@@ -1,7 +1,7 @@
 [project]
 name = "spark"
 version = "0.1.0"
-description = "Add your description here"
+description = "Spark and Iceberg project"
 readme = "README.md"
 authors = [
     { name = "Peteris Zabinaks", email = "zabinaks@gmail.com" }
