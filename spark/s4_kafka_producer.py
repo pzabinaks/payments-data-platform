@@ -106,11 +106,13 @@ def run_producer(
             )
             sent_history.append(event)
 
-        # ~2% duplicates: re-send a previously sent event with the exact same event_id & event_time
+            # ~2% duplicates: re-send a previously sent event with
+            # the exact same event_id & event_time
             if len(sent_history) > 5 and random.random() < 0.02:
                 dup_event = random.choice(sent_history)
                 print(
-                 f"[INJECT DUPLICATE] event_id={dup_event['event_id']} ({dup_event['payment_id']})"
+                    f"[INJECT DUPLICATE] event_id={dup_event['event_id']} "
+                    f"({dup_event['payment_id']})"
                 )
                 producer.produce(
                     topic=TOPIC,
