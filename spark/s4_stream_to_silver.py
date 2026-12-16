@@ -1,9 +1,6 @@
 from common import get_spark,LAKE_DIR
 from pyspark.sql import functions as F
-from pyspark.sql.types import DoubleType, StringType, StructField, StructType,DecimalType,TimestampType
 
-BOOTSTRAP_SERVERS = "localhost:9092"
-TOPIC = "payment_events"
 
 BRONZE_TABLE = "lake.bronze.payment_events"
 SILVER_TABLE = "lake.silver.payment_events"
@@ -12,7 +9,7 @@ CHECKPOINT_DIR = f"{LAKE_DIR}/checkpoints/silver_payments_events"
 
 
 
-spark = get_spark("payments_kafka_consumer")
+spark = get_spark("stream_to_silver")
 spark.conf.set("spark.sql.shuffle.partitions", "4")
 
 # 0 create table if not exists
@@ -24,7 +21,7 @@ spark.sql(
             amount      decimal(18,2),
             currency	STRING,	
             status	STRING,	
-            event_time	TIMESTAMP,
+            event_time	TIMESTAMP NOT NULL,
             kafka_partition	INT,
             kafka_offset	BIGINT,
             kafka_timestamp	TIMESTAMP) 
@@ -54,7 +51,7 @@ silver_df = (
             "amount",
             "currency",
             "status",
-            "event_time",
+            F.coalesce(F.col("event_time"), F.lit("")).alias("event_time"),
             "kafka_partition",
             "kafka_offset",
             "kafka_timestamp"
@@ -91,6 +88,6 @@ else:
     raise ValueError(f"Unsupported SINK: {SINK!r}. Expected 'iceberg' or 'console'.")
 
 
-query.awaitTermination()                   # keeps the script alive until Ctrl+C
+query.awaitTermination() 
 
 spark.stop()

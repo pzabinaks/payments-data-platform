@@ -520,6 +520,7 @@ Local - banking usage
 * Parallelism is capped by the partition count. With 3 partitions you get 3 reading tasks, even on 16 cores (unless you set the minPartitions option, which splits offset ranges). More partitions = more possible parallelism, for Spark and for consumer groups alike.
 * Streaming creates small files: 3 files every 10 seconds ≈ 26,000 files per day. That's Day S3's small-files problem in its most common real form. The fix is the same as Day S3: scheduled rewrite_data_files + expire_snapshots, or a longer trigger interval.
 * The watermark is computed at the end of a batch and applied in the next one. The very first late events got in because there was no watermark yet. From now on, late events with event_time older than the watermark are dropped.
+* Iceberg strictly enforces NOT NULL (required) constraints, DataFrame's event_id and payment_id columns are currently marked nullable (optional) because they came from a nullable Bronze table / JSON parser. To fix this Explicitly assert non-nullability: 
 
 
 **Topics**
