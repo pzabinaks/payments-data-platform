@@ -48,5 +48,44 @@ uv run python s2_iceberg_setup.py      # creates namespaces bronze / silver / go
 - Local `hadoop` catalog relies on atomic file rename. On S3 you need a real catalog (Glue, REST, Nessie).
 
 
-Kafka
+## Kafka
+Kafka for streaming with Spark exploration
+
+**Set up**
+
+Set up docker-compose.kafka.yml:
+services:
+  kafka:
+    image: apache/kafka:4.4.0
+    container_name: kafka-broker
+    ports:
+      - "9092:9092"
+
+Set up docker:
+```bash  
+docker compose -f spark/docker-compose.kafka.yml up -d
+```
+Set up topic:
+docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
+  --bootstrap-server localhost:9092 \
+  --create \
+  --if-not-exists \
+  --topic payment_events \
+  --partitions 3 \
+  --replication-factor 1
+
+```bash
 uv add pyarrow
+```
+
+**s4_kafka_producer.py** 
+* Generates defined amount of payments(parameter run_producer(total_payments=X)) and sends as events to topic payment_events. About 10% of all payment_id gets status 'failed'. About 5% gets late events - event_time 3-5 minutes in the past. 2% duplicates for later dedup tests on event_id. Key here is payment_id, value= JSON as bytes
+
+**s4_stream_to_bronze.py**
+* Consumes the payment_events topic using spark.readStream(), parses the data and casts the datatypes. Then using .outputMode("append") data is writen to Iceberg partitioned lake.bronze.payment_events  table.
+
+**s4_stream_to_windowed.py**
+* Hands on windowed aggregation with watermark. Whith .withWatermark("event_time", "2 minutes") outputMode() "append"/ "update" tested
+
+**s4_stream_to_silver.py**
+* Iceberg table lake.bronze.payment_events streamed here. Then .dropDuplicatesWithinWatermark['event_id'] used to remove duplicates.

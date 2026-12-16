@@ -511,41 +511,18 @@ Local - banking usage
 --------------------------------------------------------------------------------
 
 * Everything before the first ':' becomes the Kafka message key (in this case payment_id value, like pay_101)
+* The position belongs to the group, stored in __consumer_offsets, and it survives consumer restarts.
+* LAG = LOG-END-OFFSET − CURRENT-OFFSET: the backlog, and the main health metric.
+* --from-beginning / auto.offset.reset=earliest applies only when the group has no committed offset.
+* To replay: use a new group, or --reset-offsets --to-earliest --execute (with the group stopped).
+* A consumer never "finishes". It reads the backlog, then waits for new messages.
+* If there is a need to recreate the topic, checkpoint has to be deleted, too
+* Parallelism is capped by the partition count. With 3 partitions you get 3 reading tasks, even on 16 cores (unless you set the minPartitions option, which splits offset ranges). More partitions = more possible parallelism, for Spark and for consumer groups alike.
+* Streaming creates small files: 3 files every 10 seconds ≈ 26,000 files per day. That's Day S3's small-files problem in its most common real form. The fix is the same as Day S3: scheduled rewrite_data_files + expire_snapshots, or a longer trigger interval.
+* The watermark is computed at the end of a batch and applied in the next one. The very first late events got in because there was no watermark yet. From now on, late events with event_time older than the watermark are dropped.
 
 
-
-
-The position belongs to the group, stored in __consumer_offsets, and it survives consumer restarts.
-LAG = LOG-END-OFFSET − CURRENT-OFFSET: the backlog, and the main health metric.
---from-beginning / auto.offset.reset=earliest applies only when the group has no committed offset.
-To replay: use a new group, or --reset-offsets --to-earliest --execute (with the group stopped).
-A consumer never "finishes". It reads the backlog, then waits for new messages.
-
-
-Put that in NOTES: if you recreate the topic, you have to delete the checkpoint too.
-
-NOTES Q1: Spark stores offsets in its own checkpoint, not in a Kafka consumer group
-
-
-Parallelism is capped by the partition count. With 3 partitions you get 3 reading tasks, even on 16 cores (unless you set the minPartitions option, which splits offset ranges). More partitions = more possible parallelism, for Spark and for consumer groups alike.
-Streaming creates small files: 3 files every 10 seconds ≈ 26,000 files per day. That's Day S3's small-files problem in its most common real form. Check it yourself: SELECT count(*) FROM lake.bronze.payment_events.files. The fix is the same as Day S3: scheduled rewrite_data_files + expire_snapshots, or a longer trigger interval.
-
-
-
-Questions:
-What happens to buffered messages if you skip flush() and the script ends?
-What does acks=all actually guarantee with your RF=1? And what would it guarantee with RF=3 and min.insync.replicas=2?
-
-Spark doesn't use the consumer group from Task 3. Where does it keep its Kafka offsets, and why?
-What happens if you delete the checkpoint folder and restart?
-Why does Kafka + checkpoint + Iceberg give exactly-once in the table, even though Kafka delivery itself is at-least-once?
-
-
-Why does Spark need the watermark at all? What would happen to the state without it over a week of running?
-Append vs update: which one would you use to write to Iceberg, and why?
-What's the trade-off when choosing the watermark length (2 min vs 30 min)?
-
-
+**Topics**
 
 Delete the existing topic
 docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
@@ -569,3 +546,31 @@ docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
   --bootstrap-server localhost:9092 \
   --describe \
   --topic payment_events
+
+## Questions:
+
+**What happens to buffered messages if you skip flush() and the script ends?**
+* messages still sitting in the producer's internal memory buffer are silently lost and never reach Kafka
+
+**What does acks=all actually guarantee with your RF=1? And what would it guarantee with RF=3 and min.insync.replicas=2?
+*  The Kafka broker will not send a success acknowledgment back to the producer until the partition leader and every in-sync replica (ISR) have written the message to their local logs
+
+**Spark doesn't use the consumer group from Task 3. Where Spark keeps its Kafka offsets, and why?**
+* Spark stores offsets in its own checkpoint, not in a Kafka consumer group
+
+
+**What happens if you delete the checkpoint folder and restart?**
+* Spark loses all memory of what it has already processed and treats the restart as a brand-new stream from scratch
+
+
+**Why does Kafka + checkpoint + Iceberg give exactly-once in the table, even though Kafka delivery itself is at-least-once?**
+* By pairing deterministic replay on the read side with idempotent, atomic commits on the write side. Even though Kafka can deliver the same message more than once, those three components coordinate every micro-batch using a shared batch_id.
+
+
+**Why a watermark at all?**
+* A watermark lets you trade completeness for bounded memory and low latency: you accept late data up to a realistic deadline (like the 3–5 minute delays in your producer) without letting one extreme straggler hold your pipeline's memory hostage forever.
+
+**Append vs update to Iceberg**
+* Use append mode whenever you want simple, low-overhead writes and can wait for the watermark to finalize a time window (like your 1-minute Gold metrics).
+* Use update + foreachBatch (MERGE INTO) only when downstream dashboards need to see live, constantly changing numbers before the watermark closes, or when maintaining a latest-state dimension/entity table (silver.payments).
+

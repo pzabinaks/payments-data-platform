@@ -1,6 +1,7 @@
 from common import get_spark,LAKE_DIR
 from pyspark.sql import functions as F
 from pyspark.sql.types import DoubleType, StringType, StructField, StructType,DecimalType,TimestampType
+import time
 
 BOOTSTRAP_SERVERS = "localhost:9092"
 TOPIC = "payment_events"
@@ -77,7 +78,7 @@ windowed_counts = (
 
 writer = (
     windowed_counts.writeStream
-    .outputMode("append")
+    .outputMode("update")
     .trigger(processingTime="10 seconds")
 )
 
@@ -88,6 +89,11 @@ query = (
         .start()
     )
 
-query.awaitTermination()                   # keeps the script alive until Ctrl+C
+while query.isActive:
+    p = query.lastProgress
+    if p:
+        print(p["batchId"], p.get("eventTime", {}).get("watermark"),
+              p["stateOperators"][0]["numRowsDroppedByWatermark"] if p["stateOperators"] else None)
+    time.sleep(10)
 
 spark.stop()
