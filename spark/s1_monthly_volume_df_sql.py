@@ -15,7 +15,7 @@ df_mandates = spark.read.parquet(f"{DATA_DIR}/{MANDATE_FILE_NAME}")
 df_payments.printSchema()
 df_mandates.printSchema()
 
-#DataFrame API
+# DataFrame API
 monthly_merchant_metrics = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
@@ -38,7 +38,7 @@ monthly_merchant_metrics.explain("formatted")
 monthly_merchant_metrics.show(10)
 
 
-#Spark SQL
+# Spark SQL
 # 2. Register both DataFrames as temporary SQL views
 df_payments.createOrReplaceTempView("payments")
 df_mandates.createOrReplaceTempView("mandates")

@@ -1,5 +1,6 @@
-import pandas as pd
 import json
+
+import pandas as pd
 
 with open("data/raw/fx/fx_rates_2026-01-01_2026-10-15.json", encoding="utf-8") as f:
     rates = pd.DataFrame(json.load(f))
@@ -53,7 +54,8 @@ print()
 #        SUM(amount) FILTER (WHERE currency = 'GBP') AS gbp
 # FROM payments_paid GROUP BY 1 ORDER BY 1;
 
-# Hint: payments_paid["created_at"].dt.to_period("M") gives the month, then pivot_table(index=..., columns="currency", values="amount", aggfunc="sum").
+# Hint: payments_paid["created_at"].dt.to_period("M") gives the month,
+# then pivot_table(index=..., columns="currency", values="amount", aggfunc="sum").
 
 task_3 = (
     payments_paid.assign(month=payments_paid["created_at"].dt.to_period("M"))
@@ -73,7 +75,8 @@ print()
 # ) WHERE rn <= 3;
 
 
-# groupby([...], as_index=False)["amount"].sum(), then groupby("merchant")["amount"].rank(method="first", ascending=False) is your ROW_NUMBER().
+# groupby([...], as_index=False)["amount"].sum(), then groupby("merchant")["amount"]
+#   .rank(method="first", ascending=False) is your ROW_NUMBER().
 
 totals = (
     payments_paid[payments_paid["customer_id"] != "UNKNOWN"]

@@ -31,7 +31,7 @@ def delivery_report(err, msg) -> None:
         )
 
 
-def build_payment_lifecycle(seq_num: int, mandate: dict, curtime: str ) -> list[dict]:
+def build_payment_lifecycle(seq_num: int, mandate: dict, curtime: str) -> list[dict]:
     """Builds the ordered sequence of lifecycle templates without timestamps."""
     payment_id = f"STR_{curtime}_{seq_num:06d}"
     merchant_id = mandate["merchant_id"]
@@ -72,14 +72,14 @@ def run_producer(
 
     next_seq = 1
     in_flight: list[list[dict]] = []  # Remaining event templates per active payment
-    sent_history: list[dict] = []     # Already-stamped events for ~2% duplicate injection
+    sent_history: list[dict] = []  # Already-stamped events for ~2% duplicate injection
 
     try:
         while next_seq <= total_payments or in_flight:
             # Keep up to `max_in_flight` payments active at the same time so events interleave
             while len(in_flight) < max_in_flight and next_seq <= total_payments:
                 mandate = random.choice(mandates)
-                in_flight.append(build_payment_lifecycle(next_seq, mandate,ts_compact))
+                in_flight.append(build_payment_lifecycle(next_seq, mandate, ts_compact))
                 next_seq += 1
 
             # Pick a random active payment and pop its next event template
@@ -106,11 +106,11 @@ def run_producer(
             )
             sent_history.append(event)
 
-            # ~2% duplicates: re-send a previously sent event with the exact same event_id & event_time
+        # ~2% duplicates: re-send a previously sent event with the exact same event_id & event_time
             if len(sent_history) > 5 and random.random() < 0.02:
                 dup_event = random.choice(sent_history)
                 print(
-                    f"[INJECT DUPLICATE] event_id={dup_event['event_id']} ({dup_event['payment_id']})"
+                 f"[INJECT DUPLICATE] event_id={dup_event['event_id']} ({dup_event['payment_id']})"
                 )
                 producer.produce(
                     topic=TOPIC,

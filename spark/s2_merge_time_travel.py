@@ -1,6 +1,4 @@
-from common import DATA_DIR, get_spark, BRONZE_DIR
-from pyspark.sql import functions as F
-
+from common import get_spark
 
 # 1. Create a local SparkSession
 spark = get_spark("merge_test")
@@ -13,12 +11,11 @@ updates_df = spark.sql("""
                         where status='paid_out'
                         ORDER BY payment_id 
                         limit 1000                       
-                        """
-                       ).localCheckpoint()  
+                        """).localCheckpoint()
 
 updates_df.createOrReplaceTempView("updates")
 
-print("-- Statuses before merge -------------------------------------" )
+print("-- Statuses before merge -------------------------------------")
 spark.sql("""SELECT status, count(*) FROM lake.silver.payments GROUP BY status""").show()
 
 
@@ -29,7 +26,7 @@ spark.sql("""
            WHEN MATCHED THEN UPDATE SET t.status = u.status 
             """)
 
-print("-- Statuses after merge -------------------------------------" )
+print("-- Statuses after merge -------------------------------------")
 spark.sql("""SELECT status, count(*) FROM lake.silver.payments GROUP BY status""").show()
 
 # to check

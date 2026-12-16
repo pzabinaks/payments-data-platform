@@ -1,4 +1,5 @@
-"""Load the generated domain Parquet files into PostgreSQL staging tables (ELT: load raw, transform in SQL)."""
+"""Load the generated domain Parquet files into PostgreSQL 
+staging tables (ELT: load raw, transform in SQL)."""
 
 import io
 import logging

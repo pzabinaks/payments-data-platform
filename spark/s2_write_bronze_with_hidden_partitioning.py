@@ -1,4 +1,4 @@
-from common import DATA_DIR, get_spark, BRONZE_DIR
+from common import DATA_DIR, get_spark
 from pyspark.sql import functions as F
 
 FILE_NAME = "payments.parquet"
@@ -19,12 +19,11 @@ spark.sql(
                                           status STRING, 
                                           failure_reason STRING) 
                                    USING iceberg PARTITIONED BY (months(charge_date))"""
-    )
+)
 
-# 4 Add data to created table 
+# 4 Add data to created table
 (
-    payments_df
-    .writeTo("lake.bronze.payments")
+    payments_df.writeTo("lake.bronze.payments")
     .using("iceberg")
     .partitionedBy(F.months("charge_date"))
     .createOrReplace()

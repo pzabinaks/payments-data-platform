@@ -1,7 +1,6 @@
-from common import DATA_DIR, get_spark, BRONZE_DIR
-from pyspark.sql import functions as F
 import time
 
+from common import DATA_DIR, get_spark
 
 MANDATE_FILE_NAME = "mandates.parquet"
 

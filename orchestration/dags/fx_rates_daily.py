@@ -1,15 +1,14 @@
+import json
+import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
-import json
-from airflow.sdk import dag
-from libs.fx_client import make_session, fetch_rates
-from libs.alerts import notify_failure,notify_retry
-from airflow.providers.google.cloud.hooks.gcs import GCSHook
-from airflow.sdk import task
-from airflow.sdk.exceptions import AirflowSkipException
-import tempfile
+
 from airflow.providers.google.cloud.hooks.bigquery import BigQueryHook
-from airflow.sdk import Variable
+from airflow.providers.google.cloud.hooks.gcs import GCSHook
+from airflow.sdk import Variable, dag, task
+from airflow.sdk.exceptions import AirflowSkipException
+from libs.alerts import notify_failure, notify_retry
+from libs.fx_client import fetch_rates, make_session
 
 TRANSFORM_DIR = str(Path(__file__).resolve().parents[2] / "transform")
 
@@ -129,14 +128,13 @@ def fx_rates_daily():
             "partition": partition_suffix,
         }
 
-    @task.bash(cwd=TRANSFORM_DIR, max_active_tis_per_dag=1, retries=1,trigger_rule="none_failed")
+    @task.bash(cwd=TRANSFORM_DIR, max_active_tis_per_dag=1, retries=1, trigger_rule="none_failed")
     def run_dbt(ds: str) -> str:
         return (
             "uv run dbt build --target prod --select source:raw.fx_rates+ "
             f'--vars \'{{"run_date": "{ds}"}}\''
         )
 
-        
     json_file_path = extract_rates()
     file_in_bucket = load_to_gcs(input_file=json_file_path)
     load_json_to_bq(json_path=file_in_bucket) >> run_dbt()

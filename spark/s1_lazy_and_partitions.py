@@ -1,6 +1,7 @@
+import time
+
 from common import DATA_DIR, get_spark
 from pyspark.sql import functions as F
-import time
 
 PAYMENT_FILE_NAME = "payments.parquet"
 MANDATE_FILE_NAME = "mandates.parquet"
@@ -8,7 +9,7 @@ MANDATE_FILE_NAME = "mandates.parquet"
 # 1. Create a local SparkSession
 spark = get_spark("task4")
 
-#spark.conf.set("spark.sql.files.openCostInBytes", str(1024*1024))
+# spark.conf.set("spark.sql.files.openCostInBytes", str(1024*1024))
 spark.conf.set("spark.sql.adaptive.enabled", "false")
 spark.conf.set("spark.sql.shuffle.partitions", "8")
 
@@ -41,7 +42,7 @@ print(f"Before count mandates: {time.perf_counter()}")
 df_mandates.count()
 print(f"After count mandates: {time.perf_counter()}")
 
-# 1.Full join with grouping 
+# 1.Full join with grouping
 spark.sparkContext.setJobDescription("Task use case 1")
 print(f"Before 1st use case {time.perf_counter()}")
 use_case_1 = (
@@ -68,7 +69,7 @@ use_case_1.count()
 print(f"After 1st use case count() {time.perf_counter()}")
 
 
-# 2. Single table query with where condition 
+# 2. Single table query with where condition
 spark.sparkContext.setJobDescription("Task use case 2")
 print(f"Before 2nd use case {time.perf_counter()}")
 use_case_2 = (
@@ -76,13 +77,12 @@ use_case_2 = (
     # Optional: filter only successful/settled payments if needed
     .filter(F.col("charge_date") >= "2026-01-01")
     .withColumn("payment_month", F.date_trunc("month", F.col("p.charge_date")).cast("date"))
-    )
+)
 print(f"After 2nd use case {time.perf_counter()}")
 
 print(f"Before 2nd use case count() {time.perf_counter()}")
 use_case_1.count()
 print(f"After 2nd use case count() {time.perf_counter()}")
-
 
 
 # 3. Single table query without where clause
@@ -91,15 +91,14 @@ print(f"Before 3rd use case {time.perf_counter()}")
 use_case_2 = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
-    #.filter(F.col("charge_date") >= "2026-01-01")
+    # .filter(F.col("charge_date") >= "2026-01-01")
     .withColumn("payment_month", F.date_trunc("month", F.col("p.charge_date")).cast("date"))
-    )
+)
 print(f"After 3rd use case {time.perf_counter()}")
 
 print(f"Before 3rd use case count() {time.perf_counter()}")
 use_case_1.count()
 print(f"After 3rd use case count() {time.perf_counter()}")
-
 
 
 # 4.Full join with grouping without where clause and ordering
@@ -108,7 +107,7 @@ print(f"Before 4th use case {time.perf_counter()}")
 use_case_1 = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
-    #.filter(F.col("charge_date") >= "2026-01-01")
+    # .filter(F.col("charge_date") >= "2026-01-01")
     .join(
         df_mandates.alias("m"),
         on="mandate_id",
@@ -120,7 +119,7 @@ use_case_1 = (
         F.count("p.payment_id").alias("payment_count"),
         F.round(F.sum("p.amount"), 2).alias("payment_volume"),
     )
-    #.orderBy("m.merchant_id", "payment_month")
+    # .orderBy("m.merchant_id", "payment_month")
 )
 print(f"After 4th use case {time.perf_counter()}")
 
@@ -135,7 +134,7 @@ print(f"Before 5th use case {time.perf_counter()}")
 use_case_1 = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
-    #.filter(F.col("charge_date") >= "2026-01-01")
+    # .filter(F.col("charge_date") >= "2026-01-01")
     .withColumn("payment_month", F.date_trunc("month", F.col("p.charge_date")).cast("date"))
     .groupBy("payment_month")
     .agg(
@@ -148,7 +147,6 @@ print(f"After 5th use case {time.perf_counter()}")
 print(f"Before 5th use case count() {time.perf_counter()}")
 use_case_1.count()
 print(f"After 5th use case count() {time.perf_counter()}")
-
 
 
 input("Spark UI at http://localhost:4040 — press Enter to finish...")

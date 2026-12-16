@@ -1,29 +1,34 @@
-from common import get_spark,LAKE_DIR
-from pyspark.sql import functions as F
-from pyspark.sql.types import DoubleType, StringType, StructField, StructType,DecimalType,TimestampType
 import time
+
+from common import LAKE_DIR, get_spark
+from pyspark.sql import functions as F
+from pyspark.sql.types import (
+    DecimalType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampType,
+)
 
 BOOTSTRAP_SERVERS = "localhost:9092"
 TOPIC = "payment_events"
 
-#SINK = "iceberg"  # "console" for debugging, "iceberg" for real
+# SINK = "iceberg"  # "console" for debugging, "iceberg" for real
 CHECKPOINT_DIR = f"{LAKE_DIR}/checkpoints/bronze_windowed"
 
 
 spark = get_spark("payments_kafka_consumer", for_kafka=True)
 
 raw_stream = (
-        spark.readStream
-        .format("kafka")
-        .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
-        .option("subscribe", TOPIC)
-        .option("startingOffsets", "latest")
-        .load()
-    )
+    spark.readStream.format("kafka")
+    .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
+    .option("subscribe", TOPIC)
+    .option("startingOffsets", "latest")
+    .load()
+)
 
 
-
-#parse content add 
+# parse content add
 event_schema = StructType(
     [
         StructField("event_id", StringType(), True),
@@ -38,8 +43,7 @@ event_schema = StructType(
 )
 
 bronze_df = (
-    raw_stream
-    .withColumn("raw_value", F.col("value").cast("string"))
+    raw_stream.withColumn("raw_value", F.col("value").cast("string"))
     .withColumn("data", F.from_json(F.col("raw_value"), event_schema))
     .select(
         F.col("data.event_id").alias("event_id"),
@@ -59,41 +63,32 @@ bronze_df = (
 
 
 windowed_counts = (
-    bronze_df
-    .withWatermark("event_time", "2 minutes")
+    bronze_df.withWatermark("event_time", "2 minutes")
     .groupBy(
         F.window("event_time", "1 minute"),
         F.col("status"),
     )
-    .agg(
-        F.count("*").alias("event_count")
-    )
+    .agg(F.count("*").alias("event_count"))
     .select(
         F.col("window.start").alias("window_start"),
         F.col("window.end").alias("window_end"),
         F.col("status"),
-        F.col("event_count")
+        F.col("event_count"),
     )
 )
 
-writer = (
-    windowed_counts.writeStream
-    .outputMode("update")
-    .trigger(processingTime="10 seconds")
-)
+writer = windowed_counts.writeStream.outputMode("update").trigger(processingTime="10 seconds")
 
-query = (
-        writer
-        .format("console")
-        .option("truncate", False)
-        .start()
-    )
+query = writer.format("console").option("truncate", False).start()
 
 while query.isActive:
     p = query.lastProgress
     if p:
-        print(p["batchId"], p.get("eventTime", {}).get("watermark"),
-              p["stateOperators"][0]["numRowsDroppedByWatermark"] if p["stateOperators"] else None)
+        print(
+            p["batchId"],
+            p.get("eventTime", {}).get("watermark"),
+            p["stateOperators"][0]["numRowsDroppedByWatermark"] if p["stateOperators"] else None,
+        )
     time.sleep(10)
 
 spark.stop()

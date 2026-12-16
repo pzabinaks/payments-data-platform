@@ -1,6 +1,5 @@
 from common import DATA_DIR, get_spark
 from pyspark.sql import functions as F
-import time
 
 PAYMENT_FILE_NAME = "payments.parquet"
 MANDATE_FILE_NAME = "mandates.parquet"
@@ -8,7 +7,7 @@ MANDATE_FILE_NAME = "mandates.parquet"
 # 1. Create a local SparkSession
 spark = get_spark("read_payments_from_bronze_warehouse")
 
-df_payments = spark.table("lake.bronze.payments")                   # read from warehouse/bronze/payments
+df_payments = spark.table("lake.bronze.payments")  # read from warehouse/bronze/payments
 df_mandates = spark.read.parquet(f"{DATA_DIR}/{MANDATE_FILE_NAME}")
 
 
@@ -18,7 +17,7 @@ df_mandates.printSchema()
 
 # 1.Full join with grouping - filter by non partitioned condition
 spark.sparkContext.setJobDescription("Test partitioned payments in join, filter by charge_date")
-#DataFrame API
+# DataFrame API
 monthly_merchant_metrics = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
@@ -39,7 +38,6 @@ monthly_merchant_metrics = (
 
 monthly_merchant_metrics.explain("formatted")
 monthly_merchant_metrics.show(10)
-
 
 
 input("Spark UI at http://localhost:4040 — press Enter to finish...")

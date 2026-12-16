@@ -1,7 +1,7 @@
-from common import DATA_DIR, get_spark, BRONZE_DIR
-from pyspark.sql import functions as F
 import time
 
+from common import DATA_DIR, get_spark
+from pyspark.sql import functions as F
 
 MANDATE_FILE_NAME = "mandates.parquet"
 
@@ -34,20 +34,15 @@ starting_df = spark.sql("""
 starting_df.write.format("noop").mode("overwrite").save()
 starting_df.cache()
 t0 = time.perf_counter()
-starting_df.count()          # fills the cache
+starting_df.count()  # fills the cache
 print(f"cache fill (count): {time.perf_counter() - t0:.2f} s")
-
 
 
 # 1. Grouped by merchant_id
 spark.sparkContext.setJobDescription("by_merchant_df")
-by_merchant_df = (
-    starting_df
-    .groupBy("merchant_id")
-    .agg(
-        F.count("payment_id").alias("payment_count"),
-        F.sum("amount").alias("payment_volume"),
-    )
+by_merchant_df = starting_df.groupBy("merchant_id").agg(
+    F.count("payment_id").alias("payment_count"),
+    F.sum("amount").alias("payment_volume"),
 )
 
 t0 = time.perf_counter()
@@ -59,13 +54,9 @@ print(f"After by_merchant_df: {time.perf_counter() - t0:.2f} s")
 
 # 2. Grouped by payment_month
 spark.sparkContext.setJobDescription("by_month_df")
-by_month_df = (
-    starting_df
-    .groupBy("payment_month")
-    .agg(
-        F.count("payment_id").alias("payment_count"),
-        F.sum("amount").alias("payment_volume"),
-    )
+by_month_df = starting_df.groupBy("payment_month").agg(
+    F.count("payment_id").alias("payment_count"),
+    F.sum("amount").alias("payment_volume"),
 )
 
 t0 = time.perf_counter()
@@ -76,13 +67,9 @@ print(f"After by_month_df: {time.perf_counter() - t0:.2f} s")
 
 # 3. Grouped by payment_status
 spark.sparkContext.setJobDescription("by_status_df")
-by_status_df = (
-    starting_df
-    .groupBy("payment_status")
-    .agg(
-        F.count("payment_id").alias("payment_count"),
-        F.sum("amount").alias("payment_volume"),
-    )
+by_status_df = starting_df.groupBy("payment_status").agg(
+    F.count("payment_id").alias("payment_count"),
+    F.sum("amount").alias("payment_volume"),
 )
 
 t0 = time.perf_counter()

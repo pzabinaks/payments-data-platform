@@ -1,7 +1,7 @@
-from common import DATA_DIR, get_spark, BRONZE_DIR
-from pyspark.sql import functions as F
 import time
 
+from common import DATA_DIR, get_spark
+from pyspark.sql import functions as F
 
 MANDATE_FILE_NAME = "mandates.parquet"
 
@@ -12,19 +12,20 @@ spark = get_spark("Skewing")
 df_mandates = spark.read.parquet(f"{DATA_DIR}/{MANDATE_FILE_NAME}")
 
 # 1. payments enriched with merchant_id (broadcast is fine here, this is just preparation)
-pm = (spark.table("lake.silver.payments")
-      .join(F.broadcast(df_mandates.select("mandate_id", "merchant_id")), "mandate_id"))
+pm = spark.table("lake.silver.payments").join(
+    F.broadcast(df_mandates.select("mandate_id", "merchant_id")), "mandate_id"
+)
 
 # 2. create the hot key: ~40% of payments → MER_HOT
-pm = pm.withColumn("merchant_id",
-        F.when(F.rand(42) < 0.4, F.lit("MER_HOT")).otherwise(F.col("merchant_id")))
+pm = pm.withColumn(
+    "merchant_id", F.when(F.rand(42) < 0.4, F.lit("MER_HOT")).otherwise(F.col("merchant_id"))
+)
 
-pm = pm.localCheckpoint()        # compute once, keep in memory, fixed hot-key assignment
+pm = pm.localCheckpoint()  # compute once, keep in memory, fixed hot-key assignment
 # 3. a merchant-level table to join to (e.g. merchants.parquet, or distinct merchant_ids)
 merchants = pm.select("merchant_id").distinct().withColumn("segment", F.lit("x"))
 
 merchants = merchants.localCheckpoint()
-
 
 
 spark.conf.set("spark.sql.autoBroadcastJoinThreshold", "-1")
@@ -51,11 +52,14 @@ print(f"AQE on before: {time.perf_counter() - t0:.2f} s")
 skewed = pm.join(merchants, "merchant_id")
 spark.sparkContext.setJobDescription("Aqe on")
 
-print("AQE:", spark.conf.get("spark.sql.adaptive.enabled"),
-      "skew:", spark.conf.get("spark.sql.adaptive.skewJoin.enabled"))
+print(
+    "AQE:",
+    spark.conf.get("spark.sql.adaptive.enabled"),
+    "skew:",
+    spark.conf.get("spark.sql.adaptive.skewJoin.enabled"),
+)
 skewed.write.format("noop").mode("overwrite").save()
 print(f"AQE on after: {time.perf_counter() - t0:.2f} s")
-
 
 
 input("Spark UI at http://localhost:4040 — press Enter to finish...")

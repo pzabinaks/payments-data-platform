@@ -1,6 +1,12 @@
-from common import get_spark,LAKE_DIR
+from common import LAKE_DIR, get_spark
 from pyspark.sql import functions as F
-from pyspark.sql.types import DoubleType, StringType, StructField, StructType,DecimalType,TimestampType
+from pyspark.sql.types import (
+    DecimalType,
+    StringType,
+    StructField,
+    StructType,
+    TimestampType,
+)
 
 BOOTSTRAP_SERVERS = "localhost:9092"
 TOPIC = "payment_events"
@@ -12,17 +18,15 @@ CHECKPOINT_DIR = f"{LAKE_DIR}/checkpoints/bronze_payments_events"
 spark = get_spark("payments_kafka_consumer", for_kafka=True)
 
 raw_stream = (
-        spark.readStream
-        .format("kafka")
-        .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
-        .option("subscribe", TOPIC)
-        .option("startingOffsets", "earliest")
-        .load()
-    )
+    spark.readStream.format("kafka")
+    .option("kafka.bootstrap.servers", BOOTSTRAP_SERVERS)
+    .option("subscribe", TOPIC)
+    .option("startingOffsets", "earliest")
+    .load()
+)
 
 
-
-#parse content add 
+# parse content add
 event_schema = StructType(
     [
         StructField("event_id", StringType(), True),
@@ -37,8 +41,7 @@ event_schema = StructType(
 )
 
 bronze_df = (
-    raw_stream
-    .withColumn("raw_value", F.col("value").cast("string"))
+    raw_stream.withColumn("raw_value", F.col("value").cast("string"))
     .withColumn("data", F.from_json(F.col("raw_value"), event_schema))
     .select(
         F.col("data.event_id").alias("event_id"),
@@ -71,32 +74,22 @@ spark.sql(
             kafka_timestamp	TIMESTAMP,
             raw_value STRING) 
         USING iceberg PARTITIONED BY (days(event_time))"""
-    )
-
-writer = (
-    bronze_df.writeStream
-    .outputMode("append")
-    .trigger(processingTime="10 seconds")
 )
+
+writer = bronze_df.writeStream.outputMode("append").trigger(processingTime="10 seconds")
 
 if SINK == "iceberg":
     query = (
-        writer
-        .format("iceberg")
+        writer.format("iceberg")
         .option("checkpointLocation", CHECKPOINT_DIR)
         .toTable("lake.bronze.payment_events")
     )
 elif SINK == "console":
-    query = (
-        writer
-        .format("console")
-        .option("truncate", False)
-        .start()
-    )
+    query = writer.format("console").option("truncate", False).start()
 else:
     raise ValueError(f"Unsupported SINK: {SINK!r}. Expected 'iceberg' or 'console'.")
 
 
-query.awaitTermination()                   # keeps the script alive until Ctrl+C
+query.awaitTermination()  # keeps the script alive until Ctrl+C
 
 spark.stop()

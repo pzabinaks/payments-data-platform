@@ -1,6 +1,5 @@
-from common import DATA_DIR, get_spark, BRONZE_DIR
+from common import BRONZE_DIR, DATA_DIR, get_spark
 from pyspark.sql import functions as F
-import time
 
 PAYMENT_FILE_NAME = "payments.parquet"
 MANDATE_FILE_NAME = "mandates.parquet"
@@ -12,14 +11,13 @@ df_payments = spark.read.parquet(f"{BRONZE_DIR}")
 df_mandates = spark.read.parquet(f"{DATA_DIR}/{MANDATE_FILE_NAME}")
 
 
-
 # 3. Inspect schema and rows
 df_payments.printSchema()
 df_mandates.printSchema()
 
-# 1.Full join with grouping partitioned condition 
+# 1.Full join with grouping partitioned condition
 spark.sparkContext.setJobDescription("Test partitioned payments in join")
-#DataFrame API
+# DataFrame API
 monthly_merchant_metrics = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
@@ -41,11 +39,13 @@ monthly_merchant_metrics = (
 monthly_merchant_metrics.explain("formatted")
 monthly_merchant_metrics.show(10)
 
-print("Here starts 2nd test ---------------------------------------------------------------------------")
+print(
+    "Here starts 2nd test -----------------------------------------------------------------------"
+)
 
 # 1.Full join with grouping - filter by non partitioned condition
 spark.sparkContext.setJobDescription("Test partitioned payments in join, filter by charge_date")
-#DataFrame API
+# DataFrame API
 monthly_merchant_metrics = (
     df_payments.alias("p")
     # Optional: filter only successful/settled payments if needed
@@ -66,12 +66,6 @@ monthly_merchant_metrics = (
 
 monthly_merchant_metrics.explain("formatted")
 monthly_merchant_metrics.show(10)
-
-
-
-
-
-
 
 
 input("Spark UI at http://localhost:4040 — press Enter to finish...")
