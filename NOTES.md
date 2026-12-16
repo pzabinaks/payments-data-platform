@@ -575,3 +575,10 @@ docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
 * Use append mode whenever you want simple, low-overhead writes and can wait for the watermark to finalize a time window (like your 1-minute Gold metrics).
 * Use update + foreachBatch (MERGE INTO) only when downstream dashboards need to see live, constantly changing numbers before the watermark closes, or when maintaining a latest-state dimension/entity table (silver.payments).
 
+
+
+--------------------------------------------------------------------------------
+## CI/CD
+--------------------------------------------------------------------------------
+
+* Tabs in YAML are a classic CI and Kubernetes problem. I checked it locally with a YAML parser (python -c "import yaml; yaml.safe_load(open(...))"). Linters like yamllint catch it before pushing.
