@@ -133,4 +133,4 @@ def run_producer(
 
 
 if __name__ == "__main__":
-    run_producer(total_payments=300, max_in_flight=25, delay_seconds=0.15)
+    run_producer(total_payments=1500, max_in_flight=25, delay_seconds=0.15)

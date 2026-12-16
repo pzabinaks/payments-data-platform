@@ -522,6 +522,16 @@ To replay: use a new group, or --reset-offsets --to-earliest --execute (with the
 A consumer never "finishes". It reads the backlog, then waits for new messages.
 
 
+Put that in NOTES: if you recreate the topic, you have to delete the checkpoint too.
+
+NOTES Q1: Spark stores offsets in its own checkpoint, not in a Kafka consumer group
+
+
+Parallelism is capped by the partition count. With 3 partitions you get 3 reading tasks, even on 16 cores (unless you set the minPartitions option, which splits offset ranges). More partitions = more possible parallelism, for Spark and for consumer groups alike.
+Streaming creates small files: 3 files every 10 seconds ≈ 26,000 files per day. That's Day S3's small-files problem in its most common real form. Check it yourself: SELECT count(*) FROM lake.bronze.payment_events.files. The fix is the same as Day S3: scheduled rewrite_data_files + expire_snapshots, or a longer trigger interval.
+
+
+
 Questions:
 What happens to buffered messages if you skip flush() and the script ends?
 What does acks=all actually guarantee with your RF=1? And what would it guarantee with RF=3 and min.insync.replicas=2?
@@ -529,6 +539,11 @@ What does acks=all actually guarantee with your RF=1? And what would it guarante
 Spark doesn't use the consumer group from Task 3. Where does it keep its Kafka offsets, and why?
 What happens if you delete the checkpoint folder and restart?
 Why does Kafka + checkpoint + Iceberg give exactly-once in the table, even though Kafka delivery itself is at-least-once?
+
+
+Why does Spark need the watermark at all? What would happen to the state without it over a week of running?
+Append vs update: which one would you use to write to Iceberg, and why?
+What's the trade-off when choosing the watermark length (2 min vs 30 min)?
 
 
 

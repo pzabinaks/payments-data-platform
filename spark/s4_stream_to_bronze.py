@@ -1,9 +1,12 @@
-from common import get_spark
+from common import get_spark,LAKE_DIR
 from pyspark.sql import functions as F
 from pyspark.sql.types import DoubleType, StringType, StructField, StructType,DecimalType,TimestampType
 
 BOOTSTRAP_SERVERS = "localhost:9092"
 TOPIC = "payment_events"
+
+SINK = "iceberg"  # "console" for debugging, "iceberg" for real
+CHECKPOINT_DIR = f"{LAKE_DIR}/checkpoints/bronze_payments_events"
 
 
 spark = get_spark("payments_kafka_consumer", for_kafka=True)
@@ -54,27 +57,46 @@ bronze_df = (
 )
 
 
-query = (
+spark.sql(
+    """CREATE TABLE IF NOT EXISTS lake.bronze.payment_events (event_id	STRING,
+            payment_id	STRING,
+            mandate_id	STRING,
+            merchant_id	STRING,
+            amount      decimal(18,2),
+            currency	STRING,	
+            status	STRING,	
+            event_time	TIMESTAMP,
+            kafka_partition	INT,
+            kafka_offset	BIGINT,
+            kafka_timestamp	TIMESTAMP,
+            raw_value STRING) 
+        USING iceberg PARTITIONED BY (days(event_time))"""
+    )
+
+writer = (
     bronze_df.writeStream
-    .format("console")                     # sink = your terminal
-    .option("truncate", False)             # show full values
-    .trigger(processingTime="10 seconds")  # one micro-batch every 10 s
-    .start()                               # starts the stream in the background
+    .outputMode("append")
+    .trigger(processingTime="10 seconds")
 )
+
+if SINK == "iceberg":
+    query = (
+        writer
+        .format("iceberg")
+        .option("checkpointLocation", CHECKPOINT_DIR)
+        .toTable("lake.bronze.payment_events")
+    )
+elif SINK == "console":
+    query = (
+        writer
+        .format("console")
+        .option("truncate", False)
+        .start()
+    )
+else:
+    raise ValueError(f"Unsupported SINK: {SINK!r}. Expected 'iceberg' or 'console'.")
+
+
 query.awaitTermination()                   # keeps the script alive until Ctrl+C
 
-#spark.sql(
-#    """CREATE TABLE IF NOT EXISTS lake.bronze.payment_events (event_id	STRING,
-#            payment_id	STRING,
-#            mandate_id	STRING,
-#            merchant_id	STRING,
-#            amount_id decimal(18,2),
-#            currency	STRING,	
-#            status	STRING,	
-#            event_time	TIMESTAMP,
-#            kafka_partition	INT,
-#            kafka_offset	BIGINT,
-#            kafka_timestamp	TIMESTAMP,
-#            raw_value STRING) 
-#        USING iceberg PARTITIONED BY (days(event_time))"""
-#    )
+spark.stop()
