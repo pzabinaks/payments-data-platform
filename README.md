@@ -1,4 +1,6 @@
 # Payments Data Platform
+[![CI](https://github.com/pzabinaks/payments-data-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pzabinaks/payments-data-platform/actions/workflows/ci.yml)
+
 
 A small, end-to-end data platform for **direct-debit style payment data**, built step by step
 with a focus on **data quality, reconciliation and reproducibility**.
