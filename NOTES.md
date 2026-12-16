@@ -582,3 +582,20 @@ docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
 --------------------------------------------------------------------------------
 
 * Tabs in YAML are a classic CI and Kubernetes problem. I checked it locally with a YAML parser (python -c "import yaml; yaml.safe_load(open(...))"). Linters like yamllint catch it before pushing.
+
+##Questions
+**Why uv sync --locked in CI, not a plain uv sync?**
+* uv sync --locked guarantees reproducible builds and catches forgotten lockfile updates
+
+**Why run CI on pull_request and on push to main?**
+* Running CI on both pull_request and push to main protects your codebase at two different stages: before code enters main, and after main actually changes
+
+**Your repo has three uv projects (root, orchestration/, spark/). What does this CI test, and what doesn't it?**
+* What it tests:
+    - Root dependencies
+    - Code formatting/linting across all folders: uv run ruff check
+    - Root tests only
+
+* what it does not:
+-  spark/ dependencies & tests: Nothing in spark/pyproject.toml / spark/uv.lock is installed or tested.
+- orchestration/ dependencies & tests: Nothing in orchestration/pyproject.toml / orchestration/uv.lock is installed or tested.
