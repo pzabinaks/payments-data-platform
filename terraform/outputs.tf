@@ -18,3 +18,12 @@ output "bigquery_dataset_marts" {
   value       = google_bigquery_dataset.marts.dataset_id
   description = "The unique ID of the created BigQuery dataset"
 }
+
+# Outputs from ci_wif
+output "workload_identity_provider" {
+  value = google_iam_workload_identity_pool_provider.github_provider.name
+}
+
+output "service_account_email" {
+  value = google_service_account.pdp_ci.email
+}

@@ -583,7 +583,7 @@ docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
 
 * Tabs in YAML are a classic CI and Kubernetes problem. I checked it locally with a YAML parser (python -c "import yaml; yaml.safe_load(open(...))"). Linters like yamllint catch it before pushing.
 
-## Questions
+## Questions for day 1
 
 **Why uv sync --locked in CI, not a plain uv sync?**
 * uv sync --locked guarantees reproducible builds and catches forgotten lockfile updates.With --locked, CI fails if pyproject.toml and uv.lock disagree, instead of quietly resolving new versions. Without it, CI could test different package versions than your laptop.
@@ -603,3 +603,19 @@ docker exec -it kafka-broker /opt/kafka/bin/kafka-topics.sh \
 * orchestration/ dependencies & tests: Nothing in orchestration/pyproject.toml / orchestration/uv.lock is installed or tested.
 
 * ruff only reads the spark and orchestration code, it doesn't run it. So an import error, or a DAG that fails to load, wouldn't be caught. A possible next step: separate jobs per uv project, and an Airflow DagBag import test, the standard "do all DAGs parse?" check.
+
+## dbt in CI, without any keys -Day 2
+
+**New terraform/ci_wif.tf for CI**
+
+APis:
+
+*IAM - Identity and Access Management:Manages service accounts, IAM roles, permissions, and Workload Identity Pools/Providers*
+*iamcredentials - IAM Service Account Credentials API: Generates short-lived OAuth2 access tokens and signs blobs so an external identity can temporarily impersonate a GCP service account*
+*sts  - Security Token Service API: Exchanges an external OIDC token (like the one issued by GitHub Actions during a workflow run) for a temporary Google Cloud federated access token.*
+
+*disable_on_destroy = false* - Running terraform destroy removes the resource from Terraform's state file without turning off the APIs in Google Cloud, keeping shared project-level APIs safely active.
+
+
+
+* The provider name and SA email are identifiers, not credentials. Without a valid GitHub OIDC token from your repo they're useless. You can put them in the workflow file directly, or in GitHub Variables (Settings → Secrets and variables → Actions → Variables tab, not Secrets).
