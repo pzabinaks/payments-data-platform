@@ -15,12 +15,21 @@ do
      FILE_BASE=$(basename "$FILE_PATH")
      TABLE_NAME="${FILE_BASE%.*}"
 
-   
+     EXTRA_FLAGS=()
+     if [[ "$TABLE_NAME" == "events" ]]; then
+       EXTRA_FLAGS+=(
+         --time_partitioning_field=event_at
+         --time_partitioning_type=DAY
+         --clustering_fields=payment_id
+       )
+     fi
+
      echo "Loading $FILE_PATH into table: $DATASET.$TABLE_NAME"
 
      bq load \
        --source_format=PARQUET \
        --replace \
+       "${EXTRA_FLAGS[@]}" \
        "$PROJECT_ID:$DATASET.$TABLE_NAME" \
        "$BUCKET_NAME/$FILE_PATH"
 
