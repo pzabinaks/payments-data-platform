@@ -8,6 +8,24 @@
 ) }}
 --fixed date because the test data ends 2026-10-15; in production use current_timestamp() minus a window wider than the lookback
 
+
+{% if is_incremental() %}
+  {% set cutoff_query %}
+    select coalesce(
+      timestamp_sub(max(event_at), interval 20 day),
+      timestamp('1970-01-01')
+    ) as cutoff
+    from {{ this }}
+  {% endset %}
+
+  {% if execute %}
+    {% set cutoff_ts = run_query(cutoff_query).columns[0].values()[0] %}
+  {% else %}
+    {% set cutoff_ts = '1970-01-01 00:00:00+00:00' %}
+  {% endif %}
+{% endif %}
+
+
 select {{ dbt_utils.generate_surrogate_key(['stg_eve.event_id']) }} as event_sk
       ,stg_eve.event_id
       ,fct_pay.payment_id
@@ -25,5 +43,5 @@ join {{ ref('fct_payments')}} fct_pay
 
 {% if is_incremental() %}
   -- only on incremental runs: rows newer than what's already in the table
-  where event_at > (select timestamp_sub(max(event_at), interval 20 day) from {{ this }})
+  where event_at > timestamp('{{ cutoff_ts }}')
 {% endif %}
