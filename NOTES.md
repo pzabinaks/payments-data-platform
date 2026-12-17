@@ -619,3 +619,14 @@ APis:
 
 
 * The provider name and SA email are identifiers, not credentials. Without a valid GitHub OIDC token from your repo they're useless. You can put them in the workflow file directly, or in GitHub Variables (Settings → Secrets and variables → Actions → Variables tab, not Secrets).
+
+## Questions for day 2
+
+**Why is a JSON key in GitHub Secrets worse than WIF, even though secrets are encrypted?**
+* JSON service account key is a long-lived, static credential, whereas Workload Identity Federation (WIF) issues short-lived, cryptographically bound tokens that expire automatically.
+
+**What exactly does attribute_condition protect against?**
+* It prevents any GitHub repository other than yours from exchanging a GitHub OIDC token through your Workload Identity Pool
+
+**Why should only the dbt job get id-token: write, and not the whole workflow?**
+* Granting it to the job level (jobs.<job_name>.permissions) instead of the top-level workflow follows the principle of least privilege: only the specific job that actually authenticates to Google Cloud gets permission to request an OIDC token
