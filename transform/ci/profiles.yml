@@ -1,0 +1,12 @@
+payments_dbt:            # must match "profile:" in dbt_project.yml
+  target: ci
+  outputs:
+    ci:
+      type: bigquery
+      method: oauth
+      project: payments-data-platform-pz01126
+      dataset: dbt_ci
+      location: EU
+      threads: 4
+      job_execution_timeout_seconds: 300
+      maximum_bytes_billed: 1000000000

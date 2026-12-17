@@ -1,0 +1,50 @@
+name: DBT-CI
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "transform/**"
+      - ".github/workflows/dbt-ci.yml"
+
+permissions:
+  contents: read
+  id-token: write  
+
+  
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+  
+jobs:
+  dbt-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        id: auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: "projects/709151277008/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider"
+          service_account: "pdp-ci@payments-data-platform-pz01126.iam.gserviceaccount.com"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Install dbt packages
+        working-directory: transform
+        run: uv run dbt deps
+
+      - name: Build and test dbt models
+        working-directory: transform
+        run: uv run dbt build --target ci --profiles-dir ci

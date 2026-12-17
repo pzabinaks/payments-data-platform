@@ -46,7 +46,7 @@ models:
 
 snapshots:
   payments_dbt:
-    +target_schema: snapshots
+    +schema: snapshots
 
 
 sources:
