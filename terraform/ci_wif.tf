@@ -1,5 +1,8 @@
 #local variables
-locals { github_repo = "pzabinaks/payments-data-platform" }
+locals {
+  github_repo = "pzabinaks/payments-data-platform"
+  ci_datasets = toset(["dbt_ci", "dbt_ci_staging", "dbt_ci_intermediate", "dbt_ci_marts", "dbt_ci_snapshots", ])
+}
 
 # Services for access
 resource "google_project_service" "ci_apis" {
@@ -22,11 +25,31 @@ resource "google_service_account" "pdp_ci" {
   depends_on = [google_project_service.ci_apis]
 }
 
-# allows both, and BigQuery automatically makes the creator of a dataset its owner
-resource "google_project_iam_member" "pdp_ci_bq_user" {
+# a# Project-level: may run BigQuery jobs only. Data access comes from dataset-level grants
+resource "google_project_iam_member" "pdp_ci_bq_job_user" {
   project = var.project_id
-  role    = "roles/bigquery.user"
+  role    = "roles/bigquery.jobUser"
   member  = "serviceAccount:${google_service_account.pdp_ci.email}"
+}
+
+# set expire 
+resource "google_bigquery_dataset" "ci_datasets" {
+  for_each = local.ci_datasets
+
+  dataset_id                  = each.value
+  location                    = var.location
+  default_table_expiration_ms = 86400000
+  delete_contents_on_destroy  = true
+}
+
+#  Grant pdp-ci dataEditor access to all five CI datasets
+resource "google_bigquery_dataset_iam_member" "pdp_ci_editor" {
+  for_each = google_bigquery_dataset.ci_datasets
+
+  project    = var.project_id
+  dataset_id = each.value.dataset_id
+  role       = "roles/bigquery.dataEditor"
+  member     = "serviceAccount:${google_service_account.pdp_ci.email}"
 }
 
 # Dataset-level role: grants read-only access strictly to the 'raw' dataset
@@ -74,6 +97,6 @@ resource "google_iam_workload_identity_pool_provider" "github_provider" {
 resource "google_service_account_iam_member" "pdp_ci_wif_user" {
   service_account_id = google_service_account.pdp_ci.name
   role               = "roles/iam.workloadIdentityUser"
-  member = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github_pool.name}/attribute.repository/${local.github_repo}"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github_pool.name}/attribute.repository/${local.github_repo}"
 }
 
