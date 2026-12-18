@@ -655,6 +655,8 @@ APis:
 		  - No: Blocks the query with Access Denied
 
 
+* pdp-ci can attach the PII tags, but it can't read name or email from the result. It has neither fineGrainedReader nor maskedReader. CI doesn't need to see personal data to test that the pipeline works, and now it can't. That's least privilege applied to PII.
+
 ## Questions
 
 **Is a SHA-256-hashed email anonymous under GDPR? Why or why not?**

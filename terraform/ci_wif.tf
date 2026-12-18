@@ -60,6 +60,13 @@ resource "google_bigquery_dataset_iam_member" "pdp_ci_raw_reader" {
   member     = "serviceAccount:${google_service_account.pdp_ci.email}"
 }
 
+
+resource "google_data_catalog_taxonomy_iam_member" "pdp_ci_taxonomy_viewer" {
+  taxonomy = google_data_catalog_taxonomy.pii_taxonomy.id
+  role     = "roles/datacatalog.viewer"
+  member   = "serviceAccount:${google_service_account.pdp_ci.email}"
+}
+
 # Workload Identity Pool
 resource "google_iam_workload_identity_pool" "github_pool" {
   project                   = var.project_id
