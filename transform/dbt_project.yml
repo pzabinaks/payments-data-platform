@@ -8,6 +8,13 @@ version: '1.0.0'
 # This setting configures which "profile" dbt uses for this project.
 profile: 'payments_dbt'
 
+vars:
+  pii_default_mask_policy_tag: "projects/payments-data-platform-pz01126/locations/eu/taxonomies/1166427224467950805/policyTags/8326911194045196497"
+  pii_sha256_mask_policy_tag:  "projects/payments-data-platform-pz01126/locations/eu/taxonomies/1166427224467950805/policyTags/6714835393597015760"
+
+
+
+
 # These configurations specify where dbt should look for different types of files.
 # The `model-paths` config, for example, states that models in this project can be
 # found in the "models/" directory. You probably won't need to change these!
@@ -31,6 +38,9 @@ models:
   dbt_project_evaluator:
     +enabled: "{{ target.name != 'prod' }}"
   payments_dbt:
+    +persist_docs:
+      relation: true
+      columns: true  
     staging:
       # Config indicated by + and applies to all files under models/staging/
       +materialized: view

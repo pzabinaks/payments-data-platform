@@ -27,3 +27,10 @@ output "workload_identity_provider" {
 output "service_account_email" {
   value = google_service_account.pdp_ci.email
 }
+output "pii_default_mask_policy_tag" {
+  value = google_data_catalog_policy_tag.pii_default_mask.name
+}
+
+output "pii_sha256_mask_policy_tag" {
+  value = google_data_catalog_policy_tag.pii_sha256_mask.name
+}

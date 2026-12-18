@@ -630,3 +630,45 @@ APis:
 
 **Why should only the dbt job get id-token: write, and not the whole workflow?**
 * Granting it to the job level (jobs.<job_name>.permissions) instead of the top-level workflow follows the principle of least privilege: only the specific job that actually authenticates to Google Cloud gets permission to request an OIDC token
+
+
+
+## Data governance and privacy
+
+*PII - personally identifiable information—any data that can identify, contact, or locate a specific person, either on its own or combined with other details*
+
+**BigQuery security works in layers, and each layer has to allow access:**
+1. dataset / table IAM   → may you read this table at all?          (dataViewer)
+2. column policy tags    → may you see this column raw / masked?    (fineGrainedReader / maskedReader)
+3. row access policies   → which rows do you see?                   (optional, not set up here)
+
+**Foundings:**
+* Project ownership (roles/owner) or BigQuery dataset/table ownership (roles/bigquery.dataOwner / roles/bigquery.admin) does NOT automatically bypass Data Catalog Policy Tags (fine-grained access control)
+* Masking of marts table like dim_customer PII data still leaves staging and raw open for access. Has to be handled properly for GDPR in all places
+* Terraform applies are partial and non-transactional. Terraform cannot roll back already-created resources if an error occurs halfway through terraform apply
+* Policy Tag and a Data Policy are two separate Google Cloud resources with different resource IDs, different APIs, and different IAM roles.
+  1. BigQuery looks at the column and finds its Policy Tag.
+  2. BigQuery checks if the querying user has Fine-Grained Reader on that Policy Tag:
+	  - Yes: Returns the real, unmasked data.
+	  - No: Looks for a Data Policy linked to that Policy Tag and checks if the user has Masked Reader on that Data Policy.
+		  - Yes: Applies the masking rule (SHA256 / DEFAULT_MASKING_VALUE) and returns the masked result.
+		  - No: Blocks the query with Access Denied
+
+
+## Questions
+
+**Is a SHA-256-hashed email anonymous under GDPR? Why or why not?**
+* The same email always gives the same hash. Analysts can still count distinct customers or join on it, which is the point of SHA-256 masking.
+But that also means it's pseudonymised, not anonymous. Anyone with a list of email addresses (a leaked list, the company's CRM export) can hash them all and match them against these values. An unsalted hash of a guessable value is reversible by lookup. Under GDPR, it's still personal data.
+In practice, teams use a keyed hash (HMAC with a secret key) or a tokenisation service when they need joinable but non-reversible values.
+
+
+**Data minimisation: does dim_customers actually need name and email for payment analytics? What would you do instead?**
+* Rather than keeping plain-text PII inside core analytical dimension (dim_customers) and relying solely on column-level masking, I would remove name and email from dim_customers altogether and isolate them in a dedicated, tightly locked table (dim_customer_pii)
+
+**A customer asks for erasure. List every place their email exists in your project (hint: raw, staging views, marts, snapshots, Parquet files in GCS, the local data/ folder…).**
+* raw.customer
+* staging.stg_customer
+* marts.dim_customer
+* GSC bucket payments-data-platform-pz01126-raw.customers.parquet
+

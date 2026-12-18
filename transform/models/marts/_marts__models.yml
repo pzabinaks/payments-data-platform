@@ -10,9 +10,20 @@ models:
       - name: customer_id
         description: "Customer_id from source"     
       - name: name
-        description: "Customers name"    
+        description: "Customers name"
+        policy_tags:
+          - "{{ var('pii_default_mask_policy_tag') }}"        
+        meta:
+          pii: true
+          classification: confidential            
       - name: email
-        description: "Customers e-mail" 
+        description: "Customers e-mail"
+        policy_tags:
+          - "{{ var('pii_sha256_mask_policy_tag') }}"        
+        meta:
+          pii: true
+          classification: confidential
+          masking_rule: SHA256                   
       - name: country
         description: "Customers country code" 
       - name: created_at
@@ -23,7 +34,7 @@ models:
           - not_null   
 
   - name: dim_mandates
-    description: "Mandates dimetion table"
+    description: "Mandates dimension table"
     columns: 
       - name: mandate_sk
         description: "Primary key of dim_mandates"
