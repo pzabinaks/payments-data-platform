@@ -101,7 +101,7 @@ resource "google_data_catalog_taxonomy" "pii_taxonomy" {
 resource "google_data_catalog_policy_tag" "pii_default_mask" {
   taxonomy     = google_data_catalog_taxonomy.pii_taxonomy.id
   display_name = "Confidential - Default Mask"
-  description  = "Masks string values as XXXXX for Masked Readers"
+  description  = "Masks string values empty string"
 }
 
 # 4. Policy Tag 2: SHA256 Masking (for customer email)
@@ -135,4 +135,16 @@ resource "google_bigquery_datapolicy_data_policy" "sha256_mask_policy" {
   data_masking_policy {
     predefined_expression = "SHA256"
   }
+}
+
+#7. Grant pii_default_mask and pii_sha256_mask to loader user 
+resource "google_data_catalog_policy_tag_iam_member" "pdp_loader_fine_grained_reader" {
+  for_each = toset([
+    google_data_catalog_policy_tag.pii_default_mask.name,
+    google_data_catalog_policy_tag.pii_sha256_mask.name,
+  ])
+
+  policy_tag = each.value
+  role       = "roles/datacatalog.categoryFineGrainedReader"
+  member     = "serviceAccount:${var.loader_sa_email}"
 }

@@ -10,7 +10,7 @@ profile: 'payments_dbt'
 
 vars:
   pii_default_mask_policy_tag: "projects/payments-data-platform-pz01126/locations/eu/taxonomies/1166427224467950805/policyTags/8326911194045196497"
-  pii_sha256_mask_policy_tag:  "prgiojects/payments-data-platform-pz01126/locations/eu/taxonomies/1166427224467950805/policyTags/6714835393597015760"
+  pii_sha256_mask_policy_tag:  "projects/payments-data-platform-pz01126/locations/eu/taxonomies/1166427224467950805/policyTags/6714835393597015760"
 
 
 
@@ -35,13 +35,12 @@ clean-targets:         # directories to be removed by `dbt clean`
 
 
 models:
-  payments_dbt:
-    +persists_dbt:
-      relation: true
-      columns: true
   dbt_project_evaluator:
     +enabled: "{{ target.name != 'prod' }}"
   payments_dbt:
+    +persist_docs:
+      relation: true
+      columns: true  
     staging:
       # Config indicated by + and applies to all files under models/staging/
       +materialized: view
