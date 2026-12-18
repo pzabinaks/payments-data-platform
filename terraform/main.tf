@@ -150,3 +150,15 @@ for_each = {
   role           = "roles/bigquerydatapolicy.maskedReader"
   member         = "serviceAccount:${var.loader_sa_email}"
 }
+
+# 8. Raw (unmasked) PII access, granted on the policy tags
+resource "google_data_catalog_policy_tag_iam_member" "raw_pii_reader" {
+  for_each = {
+    default = google_data_catalog_policy_tag.pii_default_mask.name
+    sha256  = google_data_catalog_policy_tag.pii_sha256_mask.name
+  }
+
+  policy_tag = each.value
+  role       = "roles/datacatalog.categoryFineGrainedReader"
+  member     = var.raw_pii_reader
+}
