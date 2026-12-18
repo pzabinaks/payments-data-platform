@@ -137,14 +137,16 @@ resource "google_bigquery_datapolicy_data_policy" "sha256_mask_policy" {
   }
 }
 
-#7. Grant pii_default_mask and pii_sha256_mask to loader user 
-resource "google_data_catalog_policy_tag_iam_member" "pdp_loader_fine_grained_reader" {
-  for_each = toset([
-    google_data_catalog_policy_tag.pii_default_mask.name,
-    google_data_catalog_policy_tag.pii_sha256_mask.name,
-  ])
+#7. Grant reader to masked values
+resource "google_bigquery_datapolicy_data_policy_iam_member" "pdp_loader_masked_reader" {
+for_each = {
+  default = google_bigquery_datapolicy_data_policy.default_mask_policy.data_policy_id
+  sha256  = google_bigquery_datapolicy_data_policy.sha256_mask_policy.data_policy_id
+}
 
-  policy_tag = each.value
-  role       = "roles/datacatalog.categoryFineGrainedReader"
-  member     = "serviceAccount:${var.loader_sa_email}"
+  project        = var.project_id
+  location       = "eu"
+  data_policy_id = each.value
+  role           = "roles/bigquerydatapolicy.maskedReader"
+  member         = "serviceAccount:${var.loader_sa_email}"
 }
