@@ -52,7 +52,7 @@ flowchart TB
     subgraph Platform["Platform, Governance & CI/CD"]
         TF["Terraform<br/>(GCS, BigQuery, IAM, WIF)"]
         GHA["GitHub Actions CI<br/>(ruff, pytest, dbt build via WIF)"]
-        GOV["Data Catalog Policy Tags &<br/>Dynamic PII Masking (SHA256)"]
+        GOV["Data Catalog Policy Tags &<br/>Dynamic PII Masking (SHA-256)"]
     end
 
     GEN --> GCS

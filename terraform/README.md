@@ -2,12 +2,14 @@
 
 Provisions the Google Cloud resources for **Payments Data Platform**, including:
 - **Storage & Warehouse:** GCS raw landing bucket and BigQuery datasets (`raw`, `staging`, `marts`, plus auto-expiring `dbt_ci*` datasets).
-- **Least-Privilege IAM & WIF:** `pdp-loader` and `pdp-ci` service accounts, plus keyless Workload Identity Federation (OIDC) for GitHub Actions.
+- **Least-Privilege IAM & WIF:** creates the `pdp-ci` service account (for GitHub Actions, via keyless
+  Workload Identity Federation / OIDC) and grants least-privilege roles to both `pdp-ci` and the
+  existing `pdp-loader` (created outside Terraform with `gcloud`).
 - **Data Governance:** Data Catalog PII taxonomy, policy tags, and BigQuery dynamic data masking policies (`DEFAULT_MASKING_VALUE` and `SHA256`).
 
 ## Prerequisites
 
-- [Terraform](https://developer.hashicorp.com/terraform/instal)
+- [Terraform](https://developer.hashicorp.com/terraform/install)
 - [Google Cloud SDK (`gcloud`)](https://docs.cloud.google.com/sdk/docs/install-sdk)
   ```bash
   gcloud auth application-default login
@@ -29,9 +31,23 @@ terraform plan
 terraform apply
 ```
 
-### Reading Unmasked PII (`TF_VAR_raw_pii_reader`)
+### Who sees PII (`name`, `email`)
 
-By default, `raw_pii_reader` defaults to `null` (so `for_each` evaluates to an empty map `{}`) and PII columns (`name`, `email`) remain masked (`""` and `SHA256` hashes) for `Masked Reader` principals—even for project owners.
+The PII columns carry policy tags with fine-grained access control enforced. What a query returns
+depends only on the caller's grants, and **project ownership does not override them**:
+
+| Caller's grant | `SELECT name, email` returns | Granted to |
+|---|---|---|
+| none | **Access Denied** (owners included) | everyone by default |
+| `roles/bigquerydatapolicy.maskedReader` on the data policies | `''` for name, SHA-256 hash for email | `pdp-loader` (stands in for an analyst) |
+| `roles/datacatalog.categoryFineGrainedReader` on the policy tags | real values | `var.raw_pii_reader`, only when set |
+
+`pdp-ci` can *attach* the tags during `dbt build` (taxonomy viewer) but cannot read the protected columns.
+
+### Granting and revoking raw access (`TF_VAR_raw_pii_reader`)
+
+`raw_pii_reader` defaults to `null`, which means no raw-access grant is created. The value is never
+committed: set it from your shell for the current session.
 
 To temporarily grant your user account unmasked read access (`roles/datacatalog.categoryFineGrainedReader`) for verification:
 
