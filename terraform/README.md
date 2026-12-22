@@ -14,7 +14,7 @@ Provisions the Google Cloud resources for **Payments Data Platform**, including:
   ```bash
   gcloud auth application-default login
   ```
-- A local `terraform.tfvars` file defining required variables (`project_id`, `region`, `location`, `loader_sa_email`, `github_repo`).
+- Terraform.tfvars (committed; IDs and names only, no secrets) sets project_id, region, location and loader_sa_email. The optional raw_pii_reader is never committed (see below).
 
 ## How to Apply
 
@@ -30,6 +30,9 @@ terraform plan
 # 3. Apply infrastructure changes
 terraform apply
 ```
+State is local (terraform.tfstate, gitignored). If it's lost, Terraform no longer knows what it manages. Existing resources can be adopted again with terraform import (done once for the dbt_ci_* datasets).
+
+
 
 ### Who sees PII (`name`, `email`)
 

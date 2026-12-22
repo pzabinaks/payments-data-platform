@@ -80,36 +80,19 @@ flowchart TB
 | **CI/CD Pipelines** | Ruff + pytest on every PR and push to main; keyless dbt build --target ci on PRs that change transform/ | GitHub Actions, `uv`, OIDC / WIF | [`.github/workflows/`](.github/workflows/) · [ci.yml](.github/workflows/ci.yml) · [dbt-ci.yml](.github/workflows/dbt-ci.yml) |
 
 
------------- OLD PART TO BE RESTRUCTURED AHEAD ------------------------------------------
-
 
 ## Key results
 
-- **9 data quality issues** found by profiling the raw export (see below), each fixed by a small,
-  tested function.
-- **A silent date bug caught and locked down:** automatic date parsing swapped day and month for
-  15,208 records. Profiling exposed it (payments dated in the future), and a date-range gate plus a
-  regression test now prevent it.
-- **Reconciled end to end:** 50,600 rows read → 600 exact duplicates removed → 50,000 rows written;
-  paid total **4,020,886.99** matches in pandas and in PostgreSQL.
-- **Bulk loading:** `COPY` loaded 50,000 rows **5.5× faster** than batched `INSERT`s (0.16 s vs 0.88 s,
-  local database).
-- **Currency conversion:** 4,864 GBP payments, all matched to an ECB rate (0 missing). The EUR total
-  is identical in SQL and pandas once both round per transaction.
+| Area | Result | How it's proven |
+|---|---|---|
+| Data quality | 9 issues found in a 50,600-row legacy export, incl. a silent day/month swap in 15,208 records | one tested function per rule; regression test for the date bug |
+| Reconciliation | 50,600 read → 600 duplicates removed → 50,000 written; paid total 4,020,886.99 equal in pandas and PostgreSQL | totals compared to the cent as `Decimal` |
+| BigQuery cost | partitioning + clustering cut bytes scanned 22.7 MB → 1.75 MB (−92%) | Results checked in GCP portal - Bytes processed |
+| Incremental loads | a CI cost guard exposed an incremental MERGE that had never worked (est. 1.18 GB, over the 1 GB limit); after partitioning the source and making the filter prunable, it runs at 239.6 MiB | dbt CI log; INFORMATION_SCHEMA.JOBS before/after |
+| Streaming | exactly-once Kafka → Iceberg ingestion: 1,844 rows = sum of the topic's end offsets, unchanged after a restart; dedup 7,363 → 7,200 rows (0 duplicate event_ids in silver) | restart tests; checkpoint offsets/ file; GROUP BY event_id HAVING count(*) > 1 = 0 |
+| Spark | skewed join: max task 9.5 MiB → 2.1 MiB after making AQE's skew rule apply (SortMergeJoin(skew=true)); broadcast vs sort-merge join ~3.5× faster | Spark UI stage metrics; physical plans |
+| CI/Governance | keyless CI (no service account keys anywhere); PII columns return raw / masked / denied depending on the caller's grant; CI can tag PII columns but can't read them | WIF auth in dbt-ci.yml; queries run as three identities
 
-## Data quality issues found in the raw export
-
-| # | Issue | Example | Rule |
-|---|---|---|---|
-| 1 | Column names with spaces / mixed case | `' Customer '`, `Created At` | snake_case, rename to `customer_id` |
-| 2 | Status in mixed case | `PAID`, `Paid`, `paid` | lowercase |
-| 3 | Trailing spaces in status | `'paid '` | strip |
-| 4 | Currency in mixed case | `eur` | uppercase (ISO 4217) |
-| 5 | Leading spaces in currency | `' EUR'` | strip |
-| 6 | Decimal comma in amounts | `75,50` | convert to `75.50` |
-| 7 | Two date formats in one column | `2026-08-01 16:19:49` and `07.09.2026` | parse each format explicitly; the second has no time of day |
-| 8 | Missing customer IDs | 482 rows | keep the payment, mark the customer as `UNKNOWN` |
-| 9 | Exact duplicate rows | 600 rows | remove, keep the first occurrence |
 
 ## Design decisions
 
@@ -127,6 +110,30 @@ flowchart TB
   convention).
 - **Idempotent loads.** Re-running the rate load updates existing rows (`ON CONFLICT ... DO UPDATE`)
   instead of failing or duplicating them.
+- **Keyless CI/CD via Workload Identity Federation.** GitHub Actions authenticates to Google Cloud using short-lived OIDC tokens (`id-token: write` scoped strictly to the `dbt` job) and an `attribute_condition` locked to this repository—eliminating static JSON service account keys, rotation overhead, and long-lived leak risk.
+- **One service account per purpose (least privilege).** Ingestion (`pdp-loader`) and CI builds (`pdp-ci`) run under separate identities: `pdp-loader` writes only to the `raw` GCS bucket and `raw` dataset (and sees masked PII), while `pdp-ci` can only read `raw` and build isolated `dbt_ci*` datasets with automatic 24-hour table expiration—neither can touch production `staging`, `marts`, or `snapshots`.
+- **Idempotent backfills.** Both Airflow (`fx_rates_daily` parameterized by `logical_date` / `ds`) and Spark streaming (`checkpointLocation` + Iceberg `epochId` commits and `MERGE INTO`) are designed so re-running any past date range or micro-batch overwrites or skips cleanly without duplicating records.
+- **When incremental models pay off.** High-volume event logs (`fct_events`) use incremental materialization with monthly partitioning on `event_at` and a `run_query` lookback cutoff so BigQuery prunes historical partitions instead of rescanning the full table, whereas small, slowly changing dimensions (`dim_customers`, `dim_merchants`) stay full-refresh (`table`) where simplicity beats incremental complexity.
+- **Query-time PII masking—and its `raw` layer limitation.** Data Catalog policy tags (`DEFAULT_MASKING_VALUE` on `name`, `SHA256` on `email`) mask sensitive fields dynamically at query time based on IAM role (`Masked Reader` vs. `Fine-Grained Reader`). However, because masking only applies to governed BigQuery tables, underlying Parquet files in the `raw` GCS bucket still hold plain-text PII—requiring strict bucket-level IAM (`uniform_bucket_level_access`) and data minimization in downstream marts.
+
+
+
+------------ OLD PART TO BE RESTRUCTURED AHEAD ------------------------------------------
+
+
+## Data quality issues found in the raw export
+
+| # | Issue | Example | Rule |
+|---|---|---|---|
+| 1 | Column names with spaces / mixed case | `' Customer '`, `Created At` | snake_case, rename to `customer_id` |
+| 2 | Status in mixed case | `PAID`, `Paid`, `paid` | lowercase |
+| 3 | Trailing spaces in status | `'paid '` | strip |
+| 4 | Currency in mixed case | `eur` | uppercase (ISO 4217) |
+| 5 | Leading spaces in currency | `' EUR'` | strip |
+| 6 | Decimal comma in amounts | `75,50` | convert to `75.50` |
+| 7 | Two date formats in one column | `2026-08-01 16:19:49` and `07.09.2026` | parse each format explicitly; the second has no time of day |
+| 8 | Missing customer IDs | 482 rows | keep the payment, mark the customer as `UNKNOWN` |
+| 9 | Exact duplicate rows | 600 rows | remove, keep the first occurrence |
 
 ## Project structure
 
