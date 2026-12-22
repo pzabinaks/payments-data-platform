@@ -91,7 +91,7 @@ flowchart TB
 | Incremental loads | a CI cost guard exposed an incremental MERGE that had never worked (est. 1.18 GB, over the 1 GB limit); after partitioning the source and making the filter prunable, it runs at 239.6 MiB | dbt CI log; INFORMATION_SCHEMA.JOBS before/after |
 | Streaming | exactly-once Kafka → Iceberg ingestion: 1,844 rows = sum of the topic's end offsets, unchanged after a restart; dedup 7,363 → 7,200 rows (0 duplicate event_ids in silver) | restart tests; checkpoint offsets/ file; GROUP BY event_id HAVING count(*) > 1 = 0 |
 | Spark | skewed join: max task 9.5 MiB → 2.1 MiB after making AQE's skew rule apply (SortMergeJoin(skew=true)); broadcast vs sort-merge join ~3.5× faster | Spark UI stage metrics; physical plans |
-| CI/Governance | keyless CI (no service account keys anywhere); PII columns return raw / masked / denied depending on the caller's grant; CI can tag PII columns but can't read them | WIF auth in dbt-ci.yml; queries run as three identities
+| CI/Governance | keyless CI (no service account keys anywhere); PII columns return raw / masked / denied depending on the caller's grant; CI can tag PII columns but can't read them in the marts | WIF auth in dbt-ci.yml; queries run as three identities |
 
 
 ## Design decisions
@@ -110,11 +110,19 @@ flowchart TB
   convention).
 - **Idempotent loads.** Re-running the rate load updates existing rows (`ON CONFLICT ... DO UPDATE`)
   instead of failing or duplicating them.
-- **Keyless CI/CD via Workload Identity Federation.** GitHub Actions authenticates to Google Cloud using short-lived OIDC tokens (`id-token: write` scoped strictly to the `dbt` job) and an `attribute_condition` locked to this repository—eliminating static JSON service account keys, rotation overhead, and long-lived leak risk.
+- **Keyless CI/CD via Workload Identity Federation.** GitHub Actions authenticates to Google Cloud using short-lived OIDC tokens (`id-token: write` only in the dbt CI workflow) and an `attribute_condition` locked to this repository—eliminating static JSON service account keys, rotation overhead, and long-lived leak risk.
 - **One service account per purpose (least privilege).** Ingestion (`pdp-loader`) and CI builds (`pdp-ci`) run under separate identities: `pdp-loader` writes only to the `raw` GCS bucket and `raw` dataset (and sees masked PII), while `pdp-ci` can only read `raw` and build isolated `dbt_ci*` datasets with automatic 24-hour table expiration—neither can touch production `staging`, `marts`, or `snapshots`.
-- **Idempotent backfills.** Both Airflow (`fx_rates_daily` parameterized by `logical_date` / `ds`) and Spark streaming (`checkpointLocation` + Iceberg `epochId` commits and `MERGE INTO`) are designed so re-running any past date range or micro-batch overwrites or skips cleanly without duplicating records.
-- **When incremental models pay off.** High-volume event logs (`fct_events`) use incremental materialization with monthly partitioning on `event_at` and a `run_query` lookback cutoff so BigQuery prunes historical partitions instead of rescanning the full table, whereas small, slowly changing dimensions (`dim_customers`, `dim_merchants`) stay full-refresh (`table`) where simplicity beats incremental complexity.
-- **Query-time PII masking—and its `raw` layer limitation.** Data Catalog policy tags (`DEFAULT_MASKING_VALUE` on `name`, `SHA256` on `email`) mask sensitive fields dynamically at query time based on IAM role (`Masked Reader` vs. `Fine-Grained Reader`). However, because masking only applies to governed BigQuery tables, underlying Parquet files in the `raw` GCS bucket still hold plain-text PII—requiring strict bucket-level IAM (`uniform_bucket_level_access`) and data minimization in downstream marts.
+- **Idempotent backfills across every layer.** Every pipeline can be re-run safely without duplicating data:
+  - **Airflow (`fx_rates_daily`):** Parameterized by `ds` with partition overwrites so re-running any historical date replaces that single partition cleanly.
+  - **Spark batch:** Uses Iceberg `overwritePartitions()` and `MERGE INTO` upserts so re-processed slices replace or update existing rows atomically.
+  - **Spark streaming:** Combines `checkpointLocation` offset logs with Iceberg's atomic per-batch `epochId` commits for end-to-end exactly-once writes.
+- **When incremental models pay off.** 
+   - High-volume event logs (`fct_payment_events`) use incremental materialization with monthly partitioning on `event_at` and a `run_query` lookback cutoff so BigQuery prunes historical partitions instead of rescanning the full table, whereas small, slowly changing dimensions (`dim_customers`, `dim_merchants`) stay full-refresh (`table`) where simplicity beats incremental complexity.
+   - Incremental isn't automatically cheaper. Before the fix, the MERGE needed an estimated ~1.18 GB, against ~318 MB for a full rebuild, because the source wasn't partitioned and the filter was a subquery
+- **Query-time PII masking—and its `raw` layer limitation.** Data Catalog policy tags (`DEFAULT_MASKING_VALUE` on `name`, `SHA256` on `email`) mask sensitive fields dynamically at query time based on IAM role (`Masked Reader` vs. `Fine-Grained Reader`). However, because masking only applies to governed fact BigQuery tables in marts,raw/staging tables and  underlying Parquet files in the `raw` GCS bucket still hold plain-text PII—requiring strict bucket-level IAM (`uniform_bucket_level_access`) and data minimization in downstream marts.
+- **Shared CI schema vs. per-PR dataset isolation.** As of now, CI runs target a shared `dbt_ci*` schema set (with automatic 24-hour table expiration via Terraform), which keeps setup simple for a single-author repository. For multi-developer concurrency, the preferable production pattern must be isolating runs per Pull Request (`dbt_ci_pr_<number>` via `env_var()`) paired with GitHub Actions `concurrency` cancellation and post-run dataset cleanup so parallel PRs never collide.
+
+
 
 
 
