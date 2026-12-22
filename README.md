@@ -1,29 +1,87 @@
 # Payments Data Platform
+
 [![CI](https://github.com/pzabinaks/payments-data-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/pzabinaks/payments-data-platform/actions/workflows/ci.yml)
 
+An end-to-end data platform for synthetic direct-debit payments and official ECB exchange rates, built with a focus on data quality, reconciliation and reproducibility. It spans a cloud warehouse stack (**GCS, BigQuery, dbt, Airflow, Terraform**) alongside a local streaming lakehouse (**Kafka, PySpark Structured Streaming, Apache Iceberg**). The repository demonstrates production data engineering practices including:
+* strict data contracts 
+* star-schema dimensional modeling (SCD2)
+* streaming deduplication 
+* keyless CI/CD via Workload Identity Federation
+* column-level PII masking (SHA-256)
+* exactly-once Kafka → Iceberg ingestion
 
-A small, end-to-end data platform for **direct-debit style payment data**, built step by step
-with a focus on **data quality, reconciliation and reproducibility**.
 
-It takes a messy legacy-style payments export, cleans and validates it, enriches it with official
-**ECB exchange rates** from a REST API, loads everything into **PostgreSQL**, and converts GBP
-payments to EUR with an as-of join, with every step checked against the source.
+## Architecture
 
-> Work in progress: this repository follows an 8-week learning plan from SQL/Oracle data migration
-> work towards a modern data engineering stack (BigQuery, dbt, Airflow). See [Roadmap](#roadmap).
+```mermaid
+flowchart TB
+    subgraph Sources["Sources"]
+        GEN["Synthetic Payments Generator<br/>(Customers, Mandates, Payments, Events)"]
+        FX["Frankfurter / ECB FX API"]
+    end
 
----
+    subgraph GCP["Google Cloud Warehouse (dbt + BigQuery)"]
+        GCS["GCS Bucket (raw)"]
+        BQ_RAW["BigQuery: raw<br/>(events partitioned by day)"]
+        DBT_STG["dbt: staging"]
+        DBT_INT["dbt: intermediate"]
+        DBT_MRT["dbt: marts & snapshots<br/>(Star Schema, SCD2,<br/>partitioned & clustered facts)"]
 
-## What it does today
+        GCS --> BQ_RAW --> DBT_STG --> DBT_INT --> DBT_MRT
+    end
 
-| Step | What | Where |
-|---|---|---|
-| 1. Profile & clean | Finds and fixes 9 data quality issues in a 50,600-row raw export; one tested function per rule | `src/payments_data_platform/cleaning.py` |
-| 2. Reconcile | Row counts, totals, date-range and duplicate checks act as quality gates before anything is written | `practice/day02.py` (to be moved into the package) |
-| 3. Store | Writes clean data as Parquet (typed, columnar) alongside CSV and JSON for comparison | `data/clean/` (not in Git) |
-| 4. Extract FX rates | Calls the Frankfurter API (ECB provider) with retries and data-contract checks | `practice/day03.py` |
-| 5. Load | PostgreSQL in Docker with keys and CHECK constraints; bulk `COPY` load; idempotent upsert for rates | `sql/01_create_tables.sql`, `practice/day04.py` |
-| 6. Convert currency | As-of join (latest ECB rate on or before the payment date), in both SQL and pandas, reconciled to the cent | `sql/02_gbp_to_eur.sql`, `practice/day06.py` |
+    subgraph Orch["Orchestration"]
+        AF["Airflow DAG: fx_rates_daily<br/>(API → GCS → BigQuery → dbt)"]
+    end
+
+   subgraph Lakehouse["Local Lakehouse (Spark + Iceberg)"]
+        PQ["Parquet files"]
+        SB["Spark batch"]
+        IB["Iceberg: bronze / silver / gold<br/>payments (MERGE, time travel)"]
+        PQ --> SB --> IB
+
+        PROD["Kafka producer<br/>(synthetic events)"]
+        KAFKA["Kafka: payment_events"]
+        SS1["Spark Structured Streaming"]
+        EB["Iceberg: bronze.payment_events"]
+        SS2["Spark: dedup by event_id<br/>(watermark)"]
+        ES["Iceberg: silver.payment_events"]
+        PROD --> KAFKA --> SS1 --> EB --> SS2 --> ES
+    end
+
+    subgraph Platform["Platform, Governance & CI/CD"]
+        TF["Terraform<br/>(GCS, BigQuery, IAM, WIF)"]
+        GHA["GitHub Actions CI<br/>(ruff, pytest, dbt build via WIF)"]
+        GOV["Data Catalog Policy Tags &<br/>Dynamic PII Masking (SHA256)"]
+    end
+
+    GEN --> GCS
+    GEN --> PQ
+    FX --> AF
+    AF -.-> GCS
+    AF -.-> BQ_RAW
+    AF -.-> DBT_STG
+    TF -.-> GCP
+    GHA -.->|"dbt build (WIF)"| GCP
+    GOV -.-> DBT_MRT
+```
+
+## Components
+
+| Component | What it does | Tech | Where |
+| :--- | :--- | :--- | :--- |
+| **Core Data Cleaning & Generator** | Profiles raw exports, fixes 9 data quality issues, and generates synthetic payment lifecycles | Python 3.12, pandas, PyArrow, pytest | [`src/payments_data_platform/`](src/payments_data_platform/) |
+| **Local SQL Warehouse** | Loads cleaned payments and ECB FX rates into relational tables with constraints and as-of currency conversion joins | PostgreSQL 17, Docker, psycopg3 | [`sql/`](sql/) |
+| **Cloud Warehouse & Loaders** | Loads Parquet files from GCS into BigQuery `raw` tables (events partitioned by day) with row-count logging | Google Cloud Storage, BigQuery, Bash (`bq`, `gcloud`) | [`bigquery/`](bigquery/) · [`scripts/`](scripts/) |
+| **Analytics Transformations** | Models `staging`, `intermediate`, `marts` (star schema), and SCD2 `snapshots` with data tests and column masking tags | dbt Core (`dbt-bigquery`), SQL | [`transform/`](transform/) · [README](transform/README.md) |
+| **Workflow Orchestration** | Runs the daily `fx_rates_daily` pipeline (ECB API → GCS → BigQuery → dbt) with idempotent backfills | Apache Airflow, Python | [`orchestration/`](orchestration/) · [README](orchestration/README.md) |
+| **Lakehouse (batch + streaming)** | Batch: Iceberg bronze/silver/gold with MERGE, time travel, compaction, join and skew tuning. Streaming: Kafka payment events → Structured Streaming with watermarks and event_id deduplication into Iceberg. | Apache Kafka, PySpark, Apache Iceberg | [`spark/`](spark/) · [README](spark/README.md) |
+| **Infrastructure & Governance** | Provisions GCS buckets, BigQuery datasets, least-privilege IAM, Workload Identity Federation, and PII masking policies | Terraform, GCP IAM, Data Catalog | [`terraform/`](terraform/) · [README](terraform/README.md) |
+| **CI/CD Pipelines** | Ruff + pytest on every PR and push to main; keyless dbt build --target ci on PRs that change transform/ | GitHub Actions, `uv`, OIDC / WIF | [`.github/workflows/`](.github/workflows/) · [ci.yml](.github/workflows/ci.yml) · [dbt-ci.yml](.github/workflows/dbt-ci.yml) |
+
+
+------------ OLD PART TO BE RESTRUCTURED AHEAD ------------------------------------------
+
 
 ## Key results
 
@@ -130,10 +188,10 @@ pytest · ruff · uv · Git
 - [x] SQL → pandas translations (aggregates, window functions, as-of joins)
 - [x] Payments domain generator (mandates, failures, retries, late-arriving updates)
 - [x] Dimensional model: star schema, slowly changing dimensions (SCD2)
-- [ ] Google Cloud: Cloud Storage, BigQuery (partitioning, clustering), Terraform
-- [ ] dbt: staging and mart models with tests and documentation
-- [ ] Airflow: scheduled, idempotent pipeline with backfills
-- [ ] CI with GitHub Actions; data governance (PII masking)
+- [x] Google Cloud: Cloud Storage, BigQuery (partitioning, clustering), Terraform
+- [x] dbt: staging and mart models with tests and documentation
+- [x] Airflow: scheduled, idempotent pipeline with backfills
+- [x] CI with GitHub Actions; data governance (PII masking)
 - [ ] ML/AI on top: payment-failure prediction (BigQuery ML), LLM-based classification
 
 ## Author
