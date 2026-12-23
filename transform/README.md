@@ -125,7 +125,9 @@ Prerequisites:
            threads: 4
            type: bigquery
            maximum_bytes_billed: 2000000000   # 2 GB per query  
-    ```
+   ```
+Note: *Analytics* is only used for models without a custom schema, like the dbt_project_evaluator package models.
+ 
 
 5. **Verify the connection**
 

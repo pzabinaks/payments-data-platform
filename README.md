@@ -123,74 +123,64 @@ flowchart TB
 - **Shared CI schema vs. per-PR dataset isolation.** As of now, CI runs target a shared `dbt_ci*` schema set (with automatic 24-hour table expiration via Terraform), which keeps setup simple for a single-author repository. For multi-developer concurrency the production pattern is to isolate runs per pull request (`dbt_ci_pr_<number>` via `env_var()`) paired with GitHub Actions `concurrency` cancellation and post-run dataset cleanup so parallel PRs never collide.
 
 
-
-
-
------------- OLD PART TO BE RESTRUCTURED AHEAD ------------------------------------------
-
-
-## Data quality issues found in the raw export
-
-| # | Issue | Example | Rule |
-|---|---|---|---|
-| 1 | Column names with spaces / mixed case | `' Customer '`, `Created At` | snake_case, rename to `customer_id` |
-| 2 | Status in mixed case | `PAID`, `Paid`, `paid` | lowercase |
-| 3 | Trailing spaces in status | `'paid '` | strip |
-| 4 | Currency in mixed case | `eur` | uppercase (ISO 4217) |
-| 5 | Leading spaces in currency | `' EUR'` | strip |
-| 6 | Decimal comma in amounts | `75,50` | convert to `75.50` |
-| 7 | Two date formats in one column | `2026-08-01 16:19:49` and `07.09.2026` | parse each format explicitly; the second has no time of day |
-| 8 | Missing customer IDs | 482 rows | keep the payment, mark the customer as `UNKNOWN` |
-| 9 | Exact duplicate rows | 600 rows | remove, keep the first occurrence |
-
 ## Project structure
 
 ```
 payments-data-platform/
-├── src/payments_data_platform/
-│   ├── __init__.py        # pipeline entry point: read raw CSV -> clean -> write Parquet (with logging)
-│   └── cleaning.py        # one function per cleaning rule + clean_payments() pipeline
-├── tests/
-│   └── test_cleaning.py   # unit tests per rule, end-to-end test, date regression tests
-├── sql/
-│   ├── 01_create_tables.sql   # payments + fx_rates with keys and CHECK constraints
-│   └── 02_gbp_to_eur.sql      # as-of join (LEFT JOIN LATERAL) GBP -> EUR
-├── practice/              # day-by-day exploration scripts (profiling, API, loading, SQL -> pandas)
-├── pyproject.toml         # dependencies, ruff and pytest configuration
-└── uv.lock                # exact, reproducible dependency versions
+├── src/payments_data_platform/  # cleaning rules + synthetic data generator (Python package)
+├── tests/                       # pytest: one test per cleaning rule, date regression tests
+├── sql/                         # PostgreSQL: tables, star schema, SCD2 merchant dimension, as-of FX join, business queries
+├── scripts/                     # Bash loaders: upload to GCS, load BigQuery raw, build local warehouse
+├── bigquery/                    # BigQuery SQL: partitioning/clustering tests, reconciliation procedures
+├── transform/                   # dbt project (BigQuery)
+│   ├── models/                  # staging → intermediate → marts
+│   ├── snapshots/               # SCD2 merchant snapshot
+│   └── ci/profiles.yml          # keyless CI profile (target: ci)
+├── orchestration/               # Airflow 3: fx_rates_daily DAG (separate uv project)
+├── spark/                       # PySpark + Iceberg lakehouse, Kafka streaming (separate uv project)
+├── terraform/                   # GCP infra: storage, datasets, IAM, WIF, PII taxonomy
+├── .github/workflows/           # CI: ruff + pytest; dbt build via WIF
+├── docs/                        # data model, Week 1 cleaning details
+├── practice/                    # day-by-day exploration scripts (learning log)
+├── NOTES.md                     # learning notes and answers per day
+├── pyproject.toml / uv.lock     # root Python project, locked dependencies
+└── docker-compose.yml           # local PostgreSQL + pgAdmin
 ```
+
 
 ## How to run
 
-**Prerequisites:** Linux or WSL2, [uv](https://docs.astral.sh/uv/), Docker.
+**Prerequisites:** Linux or WSL2, [uv](https://docs.astral.sh/uv/), Docker. For the cloud parts:
+a GCP project, `gcloud` and Terraform. For Spark: Java 17.
 
+**Core package, tests and lint**
 ```bash
-# install Python 3.12 and all dependencies exactly as locked
-uv sync
-
-# run the tests and the linter
-uv run pytest -v
-uv run ruff check src tests
-
-# run the cleaning pipeline (expects the raw export in data/raw/payments_raw.csv)
-uv run payments-data-platform
-
-# start PostgreSQL and create the tables
-cp .env.example .env        # then set your own passwords
-   docker compose up -d --wait
-   ./scripts/build_warehouse.sh
-
-# fetch ECB rates, then load payments and rates into PostgreSQL
-uv run python practice/day03.py
-uv run python practice/day04.py
-
-# convert GBP payments to EUR
-docker exec -i pg psql -U postgres -d payments < sql/02_gbp_to_eur.sql
+uv sync                  # Python 3.12 + locked dependencies
+uv run pytest
+uv run ruff check .
 ```
 
-The input file is a **synthetic** payments export with realistic legacy-system problems; it contains
-no real customer data. Data files are not committed to Git (`data/` is ignored); code creates or
-downloads them.
+**Local PostgreSQL warehouse**
+```bash
+cp .env.example .env     # set your own passwords
+docker compose up -d --wait
+./scripts/build_warehouse.sh
+```
+Week 1 pipeline steps (cleaning, FX extraction, loading): see [docs/week1_cleaning.md](docs/week1_cleaning.md).
+
+**Cloud warehouse (GCP)**
+1. Infrastructure: see [terraform/README.md](terraform/README.md)
+2. Generate and load raw data:
+   ```bash
+   uv run python src/payments_data_platform/generator.py   # writes Parquet to data/raw/domain/
+   ./scripts/upload_files_to_gcs.sh                         # local Parquet → GCS bucket
+   ./scripts/load_bigquery.sh                               # GCS → BigQuery raw (events partitioned)
+   ```
+3. Transformations: see [transform/README.md](transform/README.md)
+4. Orchestration: see [orchestration/README.md](orchestration/README.md)
+
+**Lakehouse (Spark, Iceberg, Kafka):** see [spark/README.md](spark/README.md)
+
 
 ## Tech stack
 
