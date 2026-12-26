@@ -184,8 +184,15 @@ Week 1 pipeline steps (cleaning, FX extraction, loading): see [docs/week1_cleani
 
 ## Tech stack
 
-Python 3.12 · pandas · PyArrow / Parquet · requests · psycopg 3 · PostgreSQL 17 · Docker ·
-pytest · ruff · uv · Git
+- **Languages & Core:** Python 3.12 · SQL · Bash · pandas · PyArrow / Parquet · requests · psycopg 3
+- **Cloud Warehouse & Governance:** Google Cloud Storage · BigQuery · dbt 1.12 Core (`dbt-bigquery`) · Data Catalog (Policy Tags & PII Masking)
+- **Streaming & Lakehouse:** Apache Kafka 4.4 (KRaft)· PySpark 4.1 (Structured Streaming & Batch) · Apache Iceberg
+- **Orchestration:** Apache Airflow 3 (3.4)
+- **Local warehouse & containers:** PostgreSQL 17 · Docker / Docker Compose
+- **Infrastructure, CI/CD & Tooling:** Terraform · GitHub Actions (OIDC / WIF) · pytest · ruff · uv · Git
+
+
+
 
 ## Roadmap
 
@@ -196,6 +203,8 @@ pytest · ruff · uv · Git
 - [x] Google Cloud: Cloud Storage, BigQuery (partitioning, clustering), Terraform
 - [x] dbt: staging and mart models with tests and documentation
 - [x] Airflow: scheduled, idempotent pipeline with backfills
+- [x] Pyspark, Spark performance tuning
+- [x] Apache Kafka 4.4, Spark Structured Streaming
 - [x] CI with GitHub Actions; data governance (PII masking)
 - [ ] ML/AI on top: payment-failure prediction (BigQuery ML), LLM-based classification
 
