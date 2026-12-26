@@ -151,9 +151,9 @@ for_each = {
   member         = "serviceAccount:${var.loader_sa_email}"
 }
 
-# 8. Raw (unmasked) PII access, granted on the policy tags
+# 8. Raw (unmasked) PII access, granted on the policy tags (only if raw_pii_reader is set)
 resource "google_data_catalog_policy_tag_iam_member" "raw_pii_reader" {
-  for_each = {
+  for_each = var.raw_pii_reader == null ? {} : {
     default = google_data_catalog_policy_tag.pii_default_mask.name
     sha256  = google_data_catalog_policy_tag.pii_sha256_mask.name
   }

@@ -125,7 +125,9 @@ Prerequisites:
            threads: 4
            type: bigquery
            maximum_bytes_billed: 2000000000   # 2 GB per query  
-    ```
+   ```
+   Note: *Analytics* is only used for models without a custom schema, like the dbt_project_evaluator package models.
+ 
 
 5. **Verify the connection**
 
@@ -138,7 +140,7 @@ Prerequisites:
 ### Running it:
 
 * **`uv run dbt build`** — Runs models, executes tests, loads seeds, and updates snapshots in DAG order against your default `dev` target (`dbt_dev` dataset).
-* **`uv run dbt build --target prod`** — Runs the full build pipeline (models, tests, seeds, snapshots) against your `prod` target (`analytics` dataset).
+* **`uv run dbt build --target prod`** — Runs the full build pipeline (models, tests, seeds, snapshots) against your `prod` target (datasets staging, intermediate, marts, snapshots).
 * **`uv run dbt snapshot`** — Captures historical changes in mutable source tables over time (Type 2 Slowly Changing Dimensions) using valid-from and valid-to timestamps.
 * **`uv run dbt source freshness`** — Checks raw source table timestamps against configured SLA thresholds to verify upstream data is up to date.
 * **`uv run dbt docs generate`** — Compiles your project's metadata, catalog, and lineage graph into static documentation files.

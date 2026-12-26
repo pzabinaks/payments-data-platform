@@ -22,4 +22,5 @@ variable "loader_sa_email" {
 variable "raw_pii_reader" {
   type        = string
   description = "IAM member allowed to read raw (unmasked) PII, e.g. user:..., group:... Set via TF_VAR_raw_pii_reader; never committed."
+  default = null
 }
