@@ -185,8 +185,8 @@ Week 1 pipeline steps (cleaning, FX extraction, loading): see [docs/week1_cleani
 ## Tech stack
 
 - **Languages & Core:** Python 3.12 · SQL · Bash · pandas · PyArrow / Parquet · requests · psycopg 3
-- **Cloud Warehouse & Governance:** Google Cloud Storage · BigQuery · dbt 1.12 Core (`dbt-bigquery`) · Data Catalog (Policy Tags & PII Masking)
-- **Streaming & Lakehouse:** Apache Kafka 4.4 (KRaft)· PySpark 4.1 (Structured Streaming & Batch) · Apache Iceberg
+- **Cloud Warehouse & Governance:** Google Cloud Storage · BigQuery · dbt Core 1.12 (`dbt-bigquery`) · Data Catalog (Policy Tags & PII Masking)
+- **Streaming & Lakehouse:** Apache Kafka 4.4 (KRaft) · PySpark 4.1 (Structured Streaming & Batch) · Apache Iceberg 1.12
 - **Orchestration:** Apache Airflow 3 (3.4)
 - **Local warehouse & containers:** PostgreSQL 17 · Docker / Docker Compose
 - **Infrastructure, CI/CD & Tooling:** Terraform · GitHub Actions (OIDC / WIF) · pytest · ruff · uv · Git
@@ -203,9 +203,15 @@ Week 1 pipeline steps (cleaning, FX extraction, loading): see [docs/week1_cleani
 - [x] Google Cloud: Cloud Storage, BigQuery (partitioning, clustering), Terraform
 - [x] dbt: staging and mart models with tests and documentation
 - [x] Airflow: scheduled, idempotent pipeline with backfills
-- [x] Pyspark, Spark performance tuning
-- [x] Apache Kafka 4.4, Spark Structured Streaming
+- [x] PySpark, Spark performance tuning
+- [x] Apache Kafka, Spark Structured Streaming
 - [x] CI with GitHub Actions; data governance (PII masking)
+- [ ] Per-PR CI datasets (dbt_ci_pr_<number>), with cleanup
+- [ ] Tag raw.customers too; CI with masked access only
+- [ ] Airflow DagBag import test in CI
+- [ ] terraform fmt / validate in CI
+- [ ] Bucket name and project from config instead of hard-coded in the scripts
+- [ ] AWS: the same platform patterns (S3, Glue, Redshift/Athena), plus the DEA-C01 certification
 - [ ] ML/AI on top: payment-failure prediction (BigQuery ML), LLM-based classification
 
 ## Author
